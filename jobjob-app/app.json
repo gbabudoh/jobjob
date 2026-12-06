@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "name": "JOBJOB",
+    "slug": "jobjob",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "jobjob",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "uk.co.jobjob.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "usesAppleSignIn": true
+    },
+    "android": {
+      "package": "uk.co.jobjob.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0F172A"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png",
+      "name": "JOBJOB",
+      "shortName": "JOBJOB",
+      "themeColor": "#0F172A",
+      "backgroundColor": "#0F172A",
+      "description": "Free job listings and applications. No fees, ever."
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#0F172A"
+        }
+      ],
+      "expo-web-browser",
+      "expo-apple-authentication"
+    ],
+    "extra": {
+      "apiBaseUrl": "http://localhost:4000",
+      "googleIosClientId": "",
+      "googleAndroidClientId": "",
+      "googleWebClientId": ""
+    }
+  }
+}

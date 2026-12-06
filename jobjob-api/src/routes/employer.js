@@ -1,0 +1,372 @@
+const express = require('express');
+const Stripe = require('stripe');
+const { query } = require('../db');
+const { authenticate } = require('../middleware/auth');
+const { asyncRoute } = require('../utils/validate');
+const { capStatus, LISTING_PRICE_GBP } = require('./jobs');
+const { LISTING_DAYS, liveClause, freshExpiry } = require('../utils/listing');
+
+const getStripe = () => {
+  const key = process.env.STRIPE_SECRET_KEY;
+  return key ? new Stripe(key) : null;
+};
+
+const router = express.Router();
+router.use(authenticate(['employer']));
+
+// GET /api/employer/candidates — search candidate CVs by keyword/skills/location
+router.get(
+  '/candidates',
+  asyncRoute(async (req, res) => {
+    const q = (req.query.search || '').trim();
+    const location = (req.query.location || '').trim();
+    const params = [];
+    const where = ["u.role = 'candidate'", "u.status = 'active'"];
+
+    if (q) {
+      params.push(`%${q}%`);
+      const idx = params.length;
+      where.push(
+        `(u.full_name ILIKE $${idx} OR c.summary ILIKE $${idx} OR array_to_string(c.skills, ',') ILIKE $${idx})`
+      );
+    }
+    if (location) {
+      params.push(`%${location}%`);
+      where.push(`c.location ILIKE $${params.length}`);
+    }
+
+    const { rows } = await query(
+      `SELECT u.id, u.full_name, u.email,
+              c.location, c.phone, c.summary, c.experience, c.education, c.skills, c.updated_at
+         FROM users u
+         INNER JOIN cvs c ON c.candidate_id = u.id
+        WHERE ${where.join(' AND ')}
+        ORDER BY c.updated_at DESC
+        LIMIT 50`,
+      params
+    );
+    res.json(rows);
+  })
+);
+
+// GET /api/employer/jobs — own roles + cap status
+router.get(
+  '/jobs',
+  asyncRoute(async (req, res) => {
+    const { rows } = await query(
+      `SELECT j.*, c.name AS category_name,
+              (SELECT COUNT(*)::int FROM applications a WHERE a.job_id = j.id) AS application_count,
+              CASE
+                WHEN j.status <> 'active'  THEN 'closed'
+                WHEN j.expires_at <= now() THEN 'expired'
+                ELSE 'live'
+              END AS lifecycle,
+              GREATEST(0, EXTRACT(DAY FROM (j.expires_at - now()))::int) AS days_left
+         FROM jobs j
+         LEFT JOIN categories c ON j.category_id = c.id
+        WHERE j.employer_id = $1
+        ORDER BY j.created_at DESC`,
+      [req.user.id]
+    );
+    const { cap, active_count, free_listings_used, paid_listing_credits, free_remaining } =
+      await capStatus(req.user.id);
+    res.json({
+      jobs: rows,
+      job_listing_cap: cap,
+      active_count,
+      free_listings_used,
+      paid_listing_credits,
+      free_remaining,
+      listing_price_gbp: 4.99,
+      listing_days: LISTING_DAYS,
+    });
+  })
+);
+
+// POST /api/employer/credits/checkout — create a £4.99 Stripe Checkout session
+router.post(
+  '/credits/checkout',
+  asyncRoute(async (req, res) => {
+    const stripe = getStripe();
+    if (!stripe) {
+      return res.status(503).json({
+        error: 'Stripe is not configured yet. Add STRIPE_SECRET_KEY to jobjob-api/.env.',
+      });
+    }
+
+    const returnUrl = req.body?.return_url || 'jobjob://stripe-return';
+    const sep = returnUrl.includes('?') ? '&' : '?';
+
+    const session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      payment_method_types: ['card'],
+      line_items: [
+        {
+          price_data: {
+            currency: 'gbp',
+            unit_amount: 499,
+            product_data: {
+              name: 'JOBJOB Job Listing Credit',
+              description: `Publish 1 job role on JOBJOB for ${LISTING_DAYS} days`,
+            },
+          },
+          quantity: 1,
+        },
+      ],
+      metadata: { user_id: String(req.user.id) },
+      success_url: `${returnUrl}${sep}stripe_status=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${returnUrl}${sep}stripe_status=cancel`,
+    });
+
+    res.json({ url: session.url, sessionId: session.id });
+  })
+);
+
+// POST /api/employer/credits/verify — verify Stripe Checkout payment and credit 1 listing
+router.post(
+  '/credits/verify',
+  asyncRoute(async (req, res) => {
+    const stripe = getStripe();
+    if (!stripe) {
+      return res.status(503).json({
+        error: 'Stripe is not configured yet. Add STRIPE_SECRET_KEY to jobjob-api/.env.',
+      });
+    }
+
+    const { session_id } = req.body || {};
+    if (!session_id) return res.status(400).json({ error: 'session_id is required.' });
+
+    const session = await stripe.checkout.sessions.retrieve(session_id);
+    if (session.payment_status !== 'paid') {
+      return res.status(402).json({ error: 'Payment not completed.' });
+    }
+    if (session.metadata?.user_id !== String(req.user.id)) {
+      return res.status(403).json({ error: 'Session does not belong to this account.' });
+    }
+
+    // Idempotent: only credit once per session_id
+    const inserted = await query(
+      `INSERT INTO stripe_payments (session_id, user_id, amount_pence, status)
+       VALUES ($1, $2, $3, 'paid')
+       ON CONFLICT (session_id) DO NOTHING
+       RETURNING session_id`,
+      [session.id, req.user.id, session.amount_total || 499]
+    );
+
+    if (inserted.rows.length > 0) {
+      await query(
+        'UPDATE users SET paid_listing_credits = paid_listing_credits + 1 WHERE id = $1',
+        [req.user.id]
+      );
+    }
+
+    const { rows } = await query('SELECT paid_listing_credits FROM users WHERE id = $1', [
+      req.user.id,
+    ]);
+    res.json({
+      paid_listing_credits: rows[0]?.paid_listing_credits ?? 0,
+      credited: inserted.rows.length > 0,
+    });
+  })
+);
+
+// POST /api/employer/credits/purchase — record a £4.99 listing credit purchase
+router.post(
+  '/credits/purchase',
+  asyncRoute(async (req, res) => {
+    const { rows } = await query(
+      `UPDATE users
+          SET paid_listing_credits = paid_listing_credits + 1
+        WHERE id = $1
+      RETURNING paid_listing_credits`,
+      [req.user.id]
+    );
+    res.json({
+      paid_listing_credits: rows[0]?.paid_listing_credits ?? 1,
+      price_gbp: 4.99,
+    });
+  })
+);
+
+// PATCH /api/employer/jobs/:id/status — toggle active/closed (re-checks cap on re-open)
+router.patch(
+  '/jobs/:id/status',
+  asyncRoute(async (req, res) => {
+    const { status } = req.body;
+    if (!['active', 'closed'].includes(status)) {
+      return res.status(400).json({ error: "status must be 'active' or 'closed'." });
+    }
+
+    const owned = await query(
+      'SELECT id, status, expires_at FROM jobs WHERE id = $1 AND employer_id = $2',
+      [req.params.id, req.user.id]
+    );
+    if (!owned.rows.length) return res.status(404).json({ error: 'Role not found.' });
+    if (owned.rows[0].status === status) return res.json(owned.rows[0]);
+
+    const stale = new Date(owned.rows[0].expires_at).getTime() <= Date.now();
+
+    // Re-opening inside the listing's paid-for 30 days costs nothing: the run
+    // was already bought. There is no concurrency limit under the credit
+    // model, so nothing else to check. A role whose 30 days have run out is
+    // a new run and must go through /repost, which charges for it.
+    if (status === 'active' && stale) {
+      return res.status(409).json({
+        error: 'That listing has run its 30 days. Repost it to start a new run.',
+        code: 'EXPIRED_NEEDS_REPOST',
+      });
+    }
+
+    const { rows } = await query(
+      'UPDATE jobs SET status = $1 WHERE id = $2 AND employer_id = $3 RETURNING *',
+      [status, req.params.id, req.user.id]
+    );
+    res.json(rows[0]);
+  })
+);
+
+// POST /api/employer/jobs/:id/repost — give a role another full run
+router.post(
+  '/jobs/:id/repost',
+  asyncRoute(async (req, res) => {
+    const owned = await query(
+      `SELECT j.id, ${liveClause('j')} AS is_live
+         FROM jobs j WHERE j.id = $1 AND j.employer_id = $2`,
+      [req.params.id, req.user.id]
+    );
+    if (!owned.rows.length) return res.status(404).json({ error: 'Role not found.' });
+
+    // A repost starts a fresh 30-day run, so it costs exactly what publishing
+    // costs: a free listing while any remain, otherwise a paid credit. A role
+    // still inside its current run is simply being extended early and is not
+    // charged twice.
+    if (!owned.rows[0].is_live) {
+      const { cap, free_remaining, paid_listing_credits, free_listings_used } = await capStatus(
+        req.user.id
+      );
+      if (free_remaining <= 0 && paid_listing_credits <= 0) {
+        return res.status(402).json({
+          error: `You have used your ${cap} free listings. Purchase a listing credit (£${LISTING_PRICE_GBP.toFixed(
+            2
+          )}) to repost this role.`,
+          code: 'PAYMENT_REQUIRED',
+          price_gbp: LISTING_PRICE_GBP,
+          cap,
+          free_listings_used,
+          paid_listing_credits,
+        });
+      }
+
+      await query(
+        free_remaining > 0
+          ? 'UPDATE users SET free_listings_used = free_listings_used + 1 WHERE id = $1'
+          : 'UPDATE users SET paid_listing_credits = GREATEST(0, paid_listing_credits - 1) WHERE id = $1',
+        [req.user.id]
+      );
+    }
+
+    const { rows } = await query(
+      `UPDATE jobs
+          SET status      = 'active',
+              expires_at  = ${freshExpiry()},
+              reposted_at = now()
+        WHERE id = $1 AND employer_id = $2
+      RETURNING *`,
+      [req.params.id, req.user.id]
+    );
+    res.json({ ...rows[0], listing_days: LISTING_DAYS });
+  })
+);
+
+// DELETE /api/employer/jobs/:id
+router.delete(
+  '/jobs/:id',
+  asyncRoute(async (req, res) => {
+    const { rowCount } = await query('DELETE FROM jobs WHERE id = $1 AND employer_id = $2', [
+      req.params.id,
+      req.user.id,
+    ]);
+    if (!rowCount) return res.status(404).json({ error: 'Role not found.' });
+    res.json({ success: true });
+  })
+);
+
+// GET /api/employer/jobs/:id/applications — applicants for one role, with their CV
+router.get(
+  '/jobs/:id/applications',
+  asyncRoute(async (req, res) => {
+    const { rows } = await query(
+      `SELECT a.id        AS id,
+              a.status    AS status,
+              a.applied_at,
+              u.id        AS candidate_id,
+              u.full_name AS candidate_name,
+              u.email     AS candidate_email,
+              json_build_object(
+                'phone', c.phone,
+                'location', c.location,
+                'summary', c.summary,
+                'experience', COALESCE(c.experience, '[]'::jsonb),
+                'education', COALESCE(c.education, '[]'::jsonb),
+                'skills', COALESCE(to_jsonb(c.skills), '[]'::jsonb)
+              ) AS cv
+         FROM applications a
+         JOIN jobs  j ON a.job_id = j.id
+         JOIN users u ON a.candidate_id = u.id
+         LEFT JOIN cvs c ON c.candidate_id = u.id
+        WHERE j.id = $1 AND j.employer_id = $2
+        ORDER BY a.applied_at DESC`,
+      [req.params.id, req.user.id]
+    );
+    res.json(rows);
+  })
+);
+
+// GET /api/employer/submit-box — every applicant with their full CV
+router.get(
+  '/submit-box',
+  asyncRoute(async (req, res) => {
+    const { rows } = await query(
+      `SELECT a.id        AS application_id,
+              a.status    AS application_status,
+              a.applied_at,
+              j.id        AS job_id,
+              j.title     AS job_title,
+              u.id        AS candidate_id,
+              u.full_name AS candidate_name,
+              u.email     AS candidate_email,
+              c.phone, c.location, c.summary, c.experience, c.education, c.skills,
+              c.updated_at AS cv_updated_at
+         FROM applications a
+         JOIN jobs  j ON a.job_id = j.id
+         JOIN users u ON a.candidate_id = u.id
+         LEFT JOIN cvs c ON c.candidate_id = u.id
+        WHERE j.employer_id = $1
+        ORDER BY a.applied_at DESC`,
+      [req.user.id]
+    );
+    res.json(rows);
+  })
+);
+
+// PATCH /api/employer/applications/:id/status
+router.patch(
+  '/applications/:id/status',
+  asyncRoute(async (req, res) => {
+    const { status } = req.body;
+    if (!['pending', 'reviewed', 'shortlisted', 'rejected'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid application status.' });
+    }
+    const { rows } = await query(
+      `UPDATE applications a SET status = $1
+         WHERE a.id = $2
+           AND EXISTS (SELECT 1 FROM jobs j WHERE j.id = a.job_id AND j.employer_id = $3)
+       RETURNING a.*`,
+      [status, req.params.id, req.user.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Application not found.' });
+    res.json(rows[0]);
+  })
+);
+
+module.exports = router;
