@@ -6,12 +6,12 @@ import SponsorBanner from '../../components/SponsorBanner';
 import JobCard from '../../components/JobCard';
 import Sheet from '../../components/Sheet';
 import CategoryPicker from '../../components/CategoryPicker';
+import LocationFilter from '../../components/LocationFilter';
 import {
   Banner,
   Button,
   ChoiceChips,
   Empty,
-  Field,
   IconButton,
   ListCount,
   Loading,
@@ -22,18 +22,19 @@ import { remember } from '../../utils/recordCache';
 import { plural, timeAgo } from '../../utils/format';
 import { colors, layout, radius, spacing } from '../../theme';
 
-const JOB_TYPES = ['All', 'Full-time', 'Part-time', 'Contract', 'Remote'].map((t) => ({ id: t, label: t }));
+const JOB_TYPES = ['All', 'Full-time', 'Part-time', 'Contract'].map((t) => ({ id: t, label: t }));
 const SORTS = [
   { id: 'newest', label: 'Newest first' },
   { id: 'title', label: 'Title A–Z' },
 ];
-const NO_FILTERS = { location: '', type: 'All', sort: 'newest' };
+const NO_FILTERS = { type: 'All', sort: 'newest' };
 
 const listedAt = (job) => job.listed_at || job.created_at;
 
 export default function CandidateFeedScreen({ navigation }) {
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState(null);
+  const [place, setPlace] = useState(null);
   const [filters, setFilters] = useState(NO_FILTERS);
   // The sheet edits a draft, so closing it without applying changes nothing.
   const [draft, setDraft] = useState(null);
@@ -43,10 +44,10 @@ export default function CandidateFeedScreen({ navigation }) {
     async () =>
       (
         await api.get('/jobs', {
-          params: { category_id: categoryId || undefined, search: term || undefined, limit: 100 },
+          params: { category_id: categoryId || undefined, search: term || undefined, ...place, limit: 100 },
         })
       ).data,
-    [categoryId, term]
+    [categoryId, term, place]
   );
   const { data, loading, refreshing, error, refresh } = useRemoteList(fetchJobs, {
     errorText: 'Could not load roles.',
@@ -54,11 +55,9 @@ export default function CandidateFeedScreen({ navigation }) {
   });
 
   const jobs = useMemo(() => {
-    const town = filters.location.trim().toLowerCase();
     const type = filters.type === 'All' ? '' : filters.type.toLowerCase();
     const list = (data || []).filter(
       (j) =>
-        (!town || (j.location || '').toLowerCase().includes(town)) &&
         // Roles have no type field, so look for it in the advert's own words.
         (!type || `${j.title} ${j.location} ${j.description}`.toLowerCase().includes(type))
     );
@@ -67,12 +66,12 @@ export default function CandidateFeedScreen({ navigation }) {
       : list.sort((a, b) => new Date(listedAt(b)) - new Date(listedAt(a)));
   }, [data, filters]);
 
-  const filterCount =
-    (filters.location.trim() ? 1 : 0) + (filters.type !== 'All' ? 1 : 0) + (filters.sort !== 'newest' ? 1 : 0);
-  const filtered = Boolean(categoryId || term || filterCount);
+  const filterCount = (filters.type !== 'All' ? 1 : 0) + (filters.sort !== 'newest' ? 1 : 0);
+  const filtered = Boolean(categoryId || place || term || filterCount);
 
   const clearAll = () => {
     setCategoryId(null);
+    setPlace(null);
     setSearch('');
     setFilters(NO_FILTERS);
   };
@@ -116,6 +115,7 @@ export default function CandidateFeedScreen({ navigation }) {
                 )}
               </View>
             </View>
+            <LocationFilter value={place} onChange={setPlace} />
             <CategoryPicker value={categoryId} onChange={setCategoryId} emptyLabel="All categories" />
             <Banner text={error} tone="danger" />
             {!loading && (
@@ -136,7 +136,7 @@ export default function CandidateFeedScreen({ navigation }) {
             <Empty
               icon="search-outline"
               title="No roles match"
-              body="Try another town or a broader search."
+              body="Try a wider area or a broader search."
               action={<Button title="Clear filters" onPress={clearAll} variant="ghost" />}
             />
           ) : (
@@ -168,13 +168,6 @@ export default function CandidateFeedScreen({ navigation }) {
           </>
         }
       >
-        <Field
-          label="Town"
-          value={draft?.location}
-          onChangeText={setDraftField('location')}
-          placeholder="Manchester"
-          autoCorrect={false}
-        />
         <View>
           <Text style={styles.label}>Job type</Text>
           <ChoiceChips options={JOB_TYPES} value={draft?.type} onChange={setDraftField('type')} />

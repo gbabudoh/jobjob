@@ -5,7 +5,8 @@ import useDiscardGuard from '../../hooks/useDiscardGuard';
 import { usePush } from '../../session/PushContext';
 import { useSession } from '../../session/SessionContext';
 import CategoryPicker from '../../components/CategoryPicker';
-import { Banner, Button, Field, Section } from '../../components/UI';
+import PlaceField from '../../components/PlaceField';
+import { Banner, Button, ChoiceChips, Field, Section } from '../../components/UI';
 import { ScreenBackground } from '../../components/Brand';
 import { allowanceText, buyListingCredit, mustPay, toAllowance } from '../../utils/listings';
 import { notify } from '../../utils/dialog';
@@ -14,26 +15,33 @@ import { colors, layout, spacing } from '../../theme';
 const REQUIRED = [
   ['title', 'Add a job title.'],
   ['description', 'Add a role description.'],
-  ['location', 'Add a location.'],
+];
+const WHERE = [
+  { id: 'place', label: 'In one place' },
+  { id: 'remote', label: 'Remote' },
 ];
 
 export default function PostJobScreen({ navigation }) {
   const { user } = useSession();
   const { offer } = usePush();
   const [categoryId, setCategoryId] = useState(null);
+  const [where, setWhere] = useState('place');
+  const [place, setPlace] = useState(null);
   const [allowance, setAllowance] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState({
     title: '',
     description: '',
-    location: '',
     salary_range: '',
   });
 
+  // Any change may have fixed the problem, so stop showing it.
+  useEffect(() => setError(''), [form, where, place]);
+
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
 
-  const dirty = Object.keys(form).some((k) => form[k].trim());
+  const dirty = Boolean(place) || Object.keys(form).some((k) => form[k].trim());
   const leave = useDiscardGuard(navigation, dirty, 'this role');
 
   const loadAllowance = useCallback(async () => {
@@ -51,6 +59,7 @@ export default function PostJobScreen({ navigation }) {
     setError('');
     const missing = REQUIRED.find(([key]) => !form[key].trim());
     if (missing) return setError(missing[1]);
+    if (where === 'place' && !place) return setError('Choose the town or city.');
 
     setBusy(true);
     try {
@@ -65,6 +74,7 @@ export default function PostJobScreen({ navigation }) {
       await api.post('/jobs', {
         ...values,
         category_id: categoryId || undefined,
+        ...(where === 'remote' ? { remote: true } : { place_id: place.id }),
         // Kept for JOBJOB's own records. Candidates are never shown it.
         contact_email: user.email,
       });
@@ -99,7 +109,10 @@ export default function PostJobScreen({ navigation }) {
           </Section>
 
           <Section title="Location and pay">
-            <Field label="Location" value={form.location} onChangeText={set('location')} placeholder="Birmingham, UK" />
+            <View style={{ gap: spacing.sm }}>
+              <ChoiceChips options={WHERE} value={where} onChange={setWhere} />
+              {where === 'place' && <PlaceField value={place} onChange={setPlace} />}
+            </View>
             <Field
               label="Salary (optional)"
               value={form.salary_range}

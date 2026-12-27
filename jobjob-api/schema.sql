@@ -314,3 +314,17 @@ CREATE TABLE IF NOT EXISTS push_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON push_tokens (user_id);
+
+-- ============================================================
+-- WHERE A ROLE IS
+-- `location` stays as the text shown on the card. These come from the
+-- UK places list, so filters do not depend on how a town was typed.
+-- Existing roles are matched up by scripts/migrate.js.
+-- ============================================================
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS country   CHAR(2) NOT NULL DEFAULT 'GB';
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS is_remote BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS nation    VARCHAR(40);
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS region    VARCHAR(100);
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS town      VARCHAR(100);
+
+CREATE INDEX IF NOT EXISTS idx_jobs_place ON jobs (nation, region, town);

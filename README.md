@@ -192,6 +192,21 @@ and `push_tokens` tables, `cvs.is_searchable` and the extra application statuses
   last 24 hours and lock after 5 wrong tries. Never give a code out over the phone or to a
   different address: whoever has it can take over the account.
 
+## Locations
+
+Roles are placed in a UK town, or marked remote. Employers pick the town from a list and
+candidates filter by nation, then region (England) or council area (elsewhere), then town, with
+the number of live roles beside each. The list of about 5,900 towns ships with the API in
+`jobjob-api/data/uk-places.json`; `scripts/build-places.js` rebuilds it. Check it with
+`node test-places.js`.
+
+`npm run migrate` adds the columns and places existing roles whose typed location is clear. Unclear
+ones still appear under *All of the UK*. Every role also has a `country`, always `GB` for now.
+
+Town data: [GeoNames](https://www.geonames.org) (CC BY 4.0). Areas:
+[postcodes.io](https://postcodes.io), containing OS, Royal Mail and National Statistics data
+© Crown copyright and database right (Open Government Licence v3.0).
+
 ## Phone notifications
 
 New messages, invites, applicants and journey steps also notify the person's phone. These go
@@ -235,9 +250,11 @@ sees those once the candidate applies to them.
 | GET | `/api/auth/me` | any | Refresh the cached user on app boot |
 | DELETE | `/api/auth/account` | any | Permanent delete, cascades all data |
 | GET | `/api/categories` | public | Job categories |
-| GET | `/api/jobs` | public | Active roles; `category_id`, `search`, `limit`, `offset` |
+| GET | `/api/jobs` | public | Active roles; `category_id`, `search`, `nation`, `region`, `town`, `remote=1`, `limit`, `offset` |
+| GET | `/api/places?q=` | public | UK towns matching what was typed |
+| GET | `/api/places/jobs` | public | Live role counts by nation, area and town |
 | GET | `/api/jobs/:id` | public | One role |
-| POST | `/api/jobs` | employer | Publish a role (402 when a listing must be bought) |
+| POST | `/api/jobs` | employer | Publish a role with a `place_id` or `remote: true` (402 when a listing must be bought) |
 | POST | `/api/jobs/:jobId/apply` | candidate | Apply (400 `NO_CV`, 409 duplicate) |
 | GET / POST | `/api/cv` | candidate | Read / upsert the structured CV |
 | GET | `/api/employer/jobs` | employer | Own roles, cap and applicant counts |

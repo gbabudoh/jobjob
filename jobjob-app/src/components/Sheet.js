@@ -4,16 +4,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconButton } from './UI';
 import { colors, layout, radius, spacing, TOUCH } from '../theme';
 
-/** Bottom sheet. Closes from its back arrow, the backdrop or Android back. */
-export default function Sheet({ visible, title, onClose, footer, children }) {
+/**
+ * Bottom sheet. Closes from its back arrow, the backdrop or Android back. A sheet
+ * with levels passes `onBack`, which the arrow and Android back use instead.
+ */
+export default function Sheet({ visible, title, onClose, onBack = onClose, footer, children }) {
   const { bottom } = useSafeAreaInsets();
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onBack}>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
         <View style={[styles.sheet, { paddingBottom: bottom + spacing.md }]}>
           <View style={styles.head}>
-            <IconButton icon="arrow-back" label="Go back" color={colors.textStrong} onPress={onClose} />
+            <IconButton icon="arrow-back" label="Go back" color={colors.textStrong} onPress={onBack} />
             <Text style={styles.title} accessibilityRole="header">
               {title}
             </Text>

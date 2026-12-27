@@ -2,12 +2,13 @@ const express = require('express');
 const { query } = require('../db');
 const { authenticate } = require('../middleware/auth');
 const { check, asyncRoute } = require('../utils/validate');
+const { getPlace, matchPlace, labelOf, isRemote } = require('../utils/places');
 const { pushTo } = require('../utils/push');
 const { LISTING_DAYS, liveClause, listedAt, freshExpiry } = require('../utils/listing');
 
 const router = express.Router();
 
-// GET /api/jobs?category_id=&search=&limit=&offset=
+// GET /api/jobs?category_id=&search=&nation=&region=&town=&remote=1&limit=&offset=
 router.get(
   '/',
   asyncRoute(async (req, res) => {
@@ -27,6 +28,13 @@ router.get(
       const p = `$${params.length}`;
       where.push(`(j.title ILIKE ${p} OR j.location ILIKE ${p} OR u.company_name ILIKE ${p})`);
     }
+    for (const field of ['nation', 'region', 'town']) {
+      if (typeof req.query[field] === 'string' && req.query[field]) {
+        params.push(req.query[field]);
+        where.push(`j.${field} = $${params.length}`);
+      }
+    }
+    if (req.query.remote === '1') where.push('j.is_remote');
     params.push(limit, offset);
 
     const { rows } = await query(
@@ -93,22 +101,39 @@ async function capStatus(employerId) {
   );
 }
 
+/**
+ * Where a new role is: { remote: true }, or { place_id } from GET /api/places.
+ * Older versions of the app send `location` as text, which is matched if it can be.
+ */
+function readLocation({ remote, place_id, location }) {
+  if (remote === true) return { location: 'Remote', is_remote: true, place: null };
+  if (place_id !== undefined) {
+    const place = getPlace(place_id);
+    return place ? { location: labelOf(place), is_remote: false, place } : null;
+  }
+  const text = typeof location === 'string' ? location.trim() : '';
+  if (!text || text.length > 150) return null;
+  return isRemote(text)
+    ? { location: text, is_remote: true, place: null }
+    : { location: text, is_remote: false, place: matchPlace(text) };
+}
+
 // POST /api/jobs — employer publishes a role (capped)
 router.post(
   '/',
   authenticate(['employer']),
   asyncRoute(async (req, res) => {
-    const { category_id, title, description, location, salary_range, contact_email, contact_phone } =
-      req.body;
+    const { category_id, title, description, salary_range, contact_email, contact_phone } = req.body;
 
     const { errors, values } = check({
       title: { value: title, required: true, max: 150 },
       description: { value: description, required: true, max: 8000 },
-      location: { value: location, required: true, max: 150 },
       salary_range: { value: salary_range, max: 100 },
       contact_email: { value: contact_email, required: true, type: 'email' },
       contact_phone: { value: contact_phone, max: 30 },
     });
+    const where = readLocation(req.body);
+    if (!where) errors.push('Choose where the role is');
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
 
     const { cap, free_listings_used, paid_listing_credits, free_remaining } = await capStatus(
@@ -135,18 +160,23 @@ router.post(
 
     const { rows } = await query(
       `INSERT INTO jobs (employer_id, category_id, title, description, location,
-                         salary_range, contact_email, contact_phone, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, ${freshExpiry()})
+                         salary_range, contact_email, contact_phone, is_remote, nation, region, town,
+                         expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, ${freshExpiry()})
        RETURNING *`,
       [
         req.user.id,
         category_id ? Number(category_id) : null,
         values.title,
         values.description,
-        values.location,
+        where.location,
         values.salary_range,
         values.contact_email,
         values.contact_phone,
+        where.is_remote,
+        where.place?.nation ?? null,
+        where.place?.region ?? null,
+        where.place?.town ?? null,
       ]
     );
     res.status(201).json(rows[0]);

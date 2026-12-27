@@ -127,7 +127,7 @@ export function Field({ label, hint, style, secureTextEntry, multiline, ...props
   );
 }
 
-export function SearchBox({ icon = 'search-outline', value, onChangeText, placeholder, style }) {
+export function SearchBox({ icon = 'search-outline', value, onChangeText, placeholder, style, autoFocus }) {
   return (
     <View style={[styles.inputWrap, styles.search, style]}>
       <Ionicons name={icon} size={18} color={colors.muted} />
@@ -138,6 +138,7 @@ export function SearchBox({ icon = 'search-outline', value, onChangeText, placeh
         accessibilityLabel={placeholder}
         placeholderTextColor={colors.muted}
         style={[styles.input, { paddingHorizontal: spacing.xs }]}
+        autoFocus={autoFocus}
         returnKeyType="search"
         autoCorrect={false}
       />
