@@ -7,6 +7,7 @@ import { Banner, Button, Card, Empty, Loading, Meta, Section } from '../../compo
 import InterviewCard from '../../components/InterviewCard';
 import Journey from '../../components/Journey';
 import { ScreenBackground } from '../../components/Brand';
+import { usePush } from '../../session/PushContext';
 import { recall } from '../../utils/recordCache';
 import { formatDate } from '../../utils/format';
 import { notify, confirm } from '../../utils/dialog';
@@ -28,6 +29,7 @@ const PROGRESS = {
 export default function JobDetailScreen({ route, navigation }) {
   const { jobId } = route.params;
   const { bottom } = useSafeAreaInsets();
+  const { offer } = usePush();
   const [applying, setApplying] = useState(false);
 
   const fetchAll = useCallback(async () => {
@@ -48,6 +50,7 @@ export default function JobDetailScreen({ route, navigation }) {
       await api.post(`/jobs/${jobId}/apply`);
       await reload();
       await notify('Application sent', `${job.company_name || 'The employer'} can now see your CV. Track it under Applied.`);
+      await offer('We can tell you when the employer replies or invites you to an interview.');
     } catch (err) {
       if (err?.response?.data?.code === 'NO_CV') {
         const build = await confirm({

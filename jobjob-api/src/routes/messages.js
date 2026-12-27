@@ -2,6 +2,7 @@ const express = require('express');
 const { query } = require('../db');
 const { authenticate } = require('../middleware/auth');
 const { asyncRoute, isUuid } = require('../utils/validate');
+const { pushTo } = require('../utils/push');
 const { openInvites } = require('../utils/invites');
 
 const router = express.Router();
@@ -22,7 +23,8 @@ const THREADS = `
 
 const THREAD_COLS = `
   a.id AS application_id, a.job_id, a.status AS application_status, j.title AS job_title,
-  CASE WHEN a.candidate_id = $1 THEN COALESCE(eu.company_name, eu.full_name) ELSE cu.full_name END AS with_name`;
+  CASE WHEN a.candidate_id = $1 THEN COALESCE(eu.company_name, eu.full_name) ELSE cu.full_name END AS with_name,
+  CASE WHEN a.candidate_id = $1 THEN eu.id ELSE cu.id END AS with_id`;
 
 async function findThread(userId, applicationId) {
   if (!isUuid(applicationId)) return null;
@@ -117,6 +119,7 @@ router.post(
        RETURNING id, body, kind, created_at, read_at, TRUE AS mine`,
       [thread.application_id, req.user.id, body]
     );
+    pushTo(thread.with_id, 'message', thread.application_id);
     res.status(201).json(rows[0]);
   })
 );

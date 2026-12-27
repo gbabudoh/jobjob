@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 
 const TOKEN_KEY = 'jobjob_token';
 const USER_KEY = 'jobjob_user';
+const PUSH_KEY = 'jobjob_push';
 
 /**
  * expo-secure-store has no web implementation, so the browser build falls back
@@ -55,6 +56,10 @@ export async function getUser() {
     return null;
   }
 }
+
+/** This phone's notification choice: 'on', 'off', or null if never asked. Outlives sign-out. */
+export const getPushChoice = () => store.get(PUSH_KEY).catch(() => null);
+export const savePushChoice = (choice) => store.set(PUSH_KEY, choice).catch(() => {});
 
 export async function saveSession(token, user) {
   await store.set(TOKEN_KEY, token);

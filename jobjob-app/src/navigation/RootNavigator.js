@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import AppHeader from '../components/AppHeader';
 import { useSession } from '../session/SessionContext';
 import { linkingFor } from './linking';
+import { navigationRef } from './ref';
 import { CandidateTabs, EmployerTabs } from './Tabs';
 import { colors } from '../theme';
 
@@ -29,14 +30,14 @@ const screenOptions = {
 
 const noHeader = { headerShown: false, title: 'JOBJOB' };
 
-export default function RootNavigator() {
+export default function RootNavigator({ onReady }) {
   const { user } = useSession();
   const role = user?.role;
   const linking = useMemo(() => linkingFor(role), [role]);
 
   // Keyed by role: signing in or out starts from a clean navigation history.
   return (
-    <NavigationContainer key={role || 'guest'} linking={linking} theme={theme}>
+    <NavigationContainer ref={navigationRef} onReady={onReady} key={role || 'guest'} linking={linking} theme={theme}>
       <Stack.Navigator screenOptions={screenOptions}>
         {!user && <Stack.Screen name="Auth" component={AuthScreen} options={noHeader} />}
 

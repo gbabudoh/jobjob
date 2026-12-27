@@ -302,3 +302,15 @@ CREATE INDEX IF NOT EXISTS idx_interviews_application ON interviews (application
 -- 'text' is typed by a person. Any other kind is the journey step it announces.
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'text';
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS interview_id UUID REFERENCES interviews(id) ON DELETE CASCADE;
+
+-- ============================================================
+-- PHONE NOTIFICATIONS
+-- One row per phone. It belongs to whoever is signed in there now.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS push_tokens (
+    token      VARCHAR(255) PRIMARY KEY,
+    user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON push_tokens (user_id);

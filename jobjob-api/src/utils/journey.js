@@ -27,11 +27,11 @@ const OPEN = "('invited', 'accepted', 'new_time', 'declined')";
 /**
  * Moves one of `employerId`'s applications to `to`. `interview` is needed for
  * that step. Call inside a transaction.
- * Returns null if it is not theirs, else { status, changed }.
+ * Returns null if it is not theirs, else { status, changed, candidateId }.
  */
 async function advance(client, { applicationId, employerId, to, interview }) {
   const { rows } = await client.query(
-    `SELECT a.status, j.title, COALESCE(u.company_name, u.full_name) AS company
+    `SELECT a.status, a.candidate_id, j.title, COALESCE(u.company_name, u.full_name) AS company
        FROM applications a
        JOIN jobs j  ON j.id = a.job_id
        JOIN users u ON u.id = j.employer_id
@@ -63,7 +63,7 @@ async function advance(client, { applicationId, employerId, to, interview }) {
     'INSERT INTO messages (application_id, sender_id, body, kind, interview_id) VALUES ($1, $2, $3, $4, $5)',
     [applicationId, employerId, TELL[to](app.company, app.title), to, interviewId]
   );
-  return { status: to, changed: true };
+  return { status: to, changed: true, candidateId: app.candidate_id };
 }
 
 /**

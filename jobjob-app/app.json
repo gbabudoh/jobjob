@@ -46,6 +46,14 @@
           "backgroundColor": "#0F172A"
         }
       ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#0F172A",
+          "defaultChannel": "default"
+        }
+      ],
       "expo-web-browser",
       "expo-apple-authentication"
     ],

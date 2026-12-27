@@ -7,6 +7,7 @@ const { capStatus, LISTING_PRICE_GBP } = require('./jobs');
 const { LISTING_DAYS, liveClause, freshExpiry } = require('../utils/listing');
 const { advance, JOURNEY_COLS } = require('../utils/journey');
 const { readInterview } = require('../utils/interview');
+const { pushTo } = require('../utils/push');
 
 const getStripe = () => {
   const key = process.env.STRIPE_SECRET_KEY;
@@ -108,6 +109,7 @@ router.post(
       [jobId, candidate.id]
     );
     if (!rowCount) return res.status(409).json({ error: 'You have already invited them to that role.' });
+    pushTo(candidate.id, 'invited');
     res.status(201).json({ success: true });
   })
 );
@@ -393,15 +395,21 @@ router.get(
   })
 );
 
+/** Takes a step in the journey and notifies the candidate. Null if it is not this employer's. */
+async function take(req, to, interview) {
+  const target = { applicationId: req.params.id, employerId: req.user.id, to, interview };
+  if (!isUuid(target.applicationId)) return null;
+  const out = await withTransaction((client) => advance(client, target));
+  if (out?.changed) pushTo(out.candidateId, to, target.applicationId);
+  return out;
+}
+
 // GET /api/employer/applications/:id — one applicant with their full CV.
 // Opening it is what marks a new application as reviewed.
 router.get(
   '/applications/:id',
   asyncRoute(async (req, res) => {
-    const target = { applicationId: req.params.id, employerId: req.user.id, to: 'reviewed' };
-    if (!isUuid(target.applicationId) || !(await withTransaction((client) => advance(client, target)))) {
-      return res.status(404).json({ error: 'Application not found.' });
-    }
+    if (!(await take(req, 'reviewed'))) return res.status(404).json({ error: 'Application not found.' });
     const { rows } = await query(
       `SELECT ${APPLICANT_COLS}, ${JOURNEY_COLS} ${APPLICANTS} AND a.id = $2`,
       [req.user.id, req.params.id]
@@ -410,15 +418,14 @@ router.get(
   })
 );
 
-/** Takes a step in the journey and answers the request. */
+/** Takes a step and answers the request. */
 async function step(req, res, to, interview) {
-  const target = { applicationId: req.params.id, employerId: req.user.id, to, interview };
-  const out = isUuid(target.applicationId) ? await withTransaction((client) => advance(client, target)) : null;
+  const out = await take(req, to, interview);
   if (!out) return res.status(404).json({ error: 'Application not found.' });
   if (out.status !== to) {
     return res.status(409).json({ error: 'This application has already moved on. Refresh to see where it is.' });
   }
-  res.json({ id: target.applicationId, status: out.status });
+  res.json({ id: req.params.id, status: out.status });
 }
 
 // PATCH /api/employer/applications/:id/status — the candidate is told in their inbox

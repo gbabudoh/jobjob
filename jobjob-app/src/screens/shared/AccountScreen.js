@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import api, { apiError } from '../../api/client';
 import { Avatar, Button, Card, Pill, Section } from '../../components/UI';
+import NotificationSettings from '../../components/NotificationSettings';
 import { ScreenBackground } from '../../components/Brand';
 import { useSession } from '../../session/SessionContext';
 import { notify, confirm } from '../../utils/dialog';
@@ -51,6 +52,8 @@ export default function AccountScreen() {
             />
           </View>
         </Card>
+
+        <NotificationSettings />
 
         <Section title="What it costs">
           <Text style={styles.body}>

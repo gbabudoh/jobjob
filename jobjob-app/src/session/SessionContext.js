@@ -1,10 +1,17 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 import api from '../api/client';
+import { getPushToken, supported as pushSupported } from '../utils/phonePush';
 import { forgetAll } from '../utils/recordCache';
-import { clearSession, getUser, saveUser } from './storage';
+import { clearSession, getPushChoice, getUser, saveUser } from './storage';
 
 const SessionContext = createContext(null);
+
+/** Stops this phone's notifications for whoever is leaving. Never holds up sign-out. */
+async function quietPhone() {
+  if (!pushSupported || (await getPushChoice()) !== 'on') return;
+  await api.delete('/push-tokens', { data: { token: await getPushToken() } });
+}
 
 /** `{ user, ready, signIn(user), signOut() }` for any screen. */
 export const useSession = () => useContext(SessionContext);
@@ -14,6 +21,7 @@ export function SessionProvider({ children }) {
   const [ready, setReady] = useState(false);
 
   const signOut = useCallback(async () => {
+    quietPhone().catch(() => {});
     await clearSession();
     forgetAll();
     // The next person to sign in should start at home, not on this page.

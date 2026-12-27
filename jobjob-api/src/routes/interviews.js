@@ -1,6 +1,7 @@
 const express = require('express');
 const { withTransaction } = require('../db');
 const { authenticate } = require('../middleware/auth');
+const { pushTo } = require('../utils/push');
 const { asyncRoute, isUuid, str } = require('../utils/validate');
 
 const router = express.Router();
@@ -29,7 +30,8 @@ router.post(
     const out = await withTransaction(async (client) => {
       // Lock the application first, as advance() does, then read the interview.
       const { rows: apps } = await client.query(
-        `SELECT a.id, a.status FROM applications a
+        `SELECT a.id, a.status, (SELECT employer_id FROM jobs WHERE id = a.job_id) AS employer_id
+           FROM applications a
           WHERE a.candidate_id = $2 AND a.id = (SELECT application_id FROM interviews WHERE id = $1)
             FOR UPDATE`,
         [req.params.id, req.user.id]
@@ -49,9 +51,10 @@ router.post(
         req.user.id,
         [REPLY[answer], note].filter(Boolean).join(' '),
       ]);
-      return {};
+      return { application: apps[0] };
     });
     if (out.error) return res.status(out.status).json({ error: out.error });
+    if (out.application) pushTo(out.application.employer_id, 'interview_reply', out.application.id);
     res.json({ state: answer });
   })
 );

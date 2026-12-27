@@ -177,8 +177,8 @@ Further admins can be added from the console itself. Verify it with
 ## Inbox and password resets
 
 Both run on this API and database; no email service is involved. **Run `npm run migrate`
-before deploying them**, which adds the `messages`, `password_resets`, `invites` and `interviews`
-tables, `cvs.is_searchable` and the extra application statuses.
+before deploying them**, which adds the `messages`, `password_resets`, `invites`, `interviews`
+and `push_tokens` tables, `cvs.is_searchable` and the extra application statuses.
 
 - **Inbox:** each application is one conversation. The app checks for new messages every
   5 seconds in an open chat and every 30 seconds elsewhere.
@@ -191,6 +191,31 @@ tables, `cvs.is_searchable` and the extra application statuses.
   code there and send it to the email address shown, from your own mailbox. Codes work once,
   last 24 hours and lock after 5 wrong tries. Never give a code out over the phone or to a
   different address: whoever has it can take over the account.
+
+## Phone notifications
+
+New messages, invites, applicants and journey steps also notify the person's phone. These go
+through Expo's push service, then Apple or Google, so the wording never includes names, message
+text or outcomes (`jobjob-api/src/utils/push.js`). If sending fails, nothing else is affected:
+the inbox is the record. The app offers notifications once, after a first application or role;
+after that they are under *Account*.
+
+They stay off, and hidden in the app, until this one-off setup is done. They never run in a
+browser, in Expo Go or on a build made before the setup.
+
+```bash
+cd jobjob-app
+eas login
+eas init                       # creates the project ID in app.json: commit that change
+```
+
+- **iPhone:** needs a paid Apple Developer account. `eas build -p ios` offers to create the
+  push key; say yes.
+- **Android:** create a Firebase project with an Android app called `uk.co.jobjob.app`. Put its
+  `google-services.json` in `jobjob-app/` and add
+  `"googleServicesFile": "./google-services.json"` under `android` in `app.json`. Then create a
+  service account key in Firebase and upload it with `eas credentials` (Android, Google Service
+  Account, FCM V1). Keep that key out of git.
 
 ## API reference
 
@@ -228,6 +253,8 @@ sees those once the candidate applies to them.
 | POST | `/api/employer/candidates/:id/invites` | employer | Invite to a role, once per role |
 | GET | `/api/invites` | candidate | Open invites (marks as seen) |
 | POST | `/api/invites/:id/dismiss` | candidate | Not interested |
+| POST | `/api/push-tokens` | candidate, employer | Notify this phone |
+| DELETE | `/api/push-tokens` | the phone itself | Stop notifying it |
 | GET | `/api/employer/submit-box` | employer | Applicants with full CVs |
 | GET | `/api/employer/applications/:id` | employer | One applicant with their CV (marks as reviewed) |
 | PATCH | `/api/employer/applications/:id/status` | employer | reviewed/shortlisted/hired/rejected; tells the candidate |

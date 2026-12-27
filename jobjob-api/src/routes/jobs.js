@@ -2,6 +2,7 @@ const express = require('express');
 const { query } = require('../db');
 const { authenticate } = require('../middleware/auth');
 const { check, asyncRoute } = require('../utils/validate');
+const { pushTo } = require('../utils/push');
 const { LISTING_DAYS, liveClause, listedAt, freshExpiry } = require('../utils/listing');
 
 const router = express.Router();
@@ -163,7 +164,7 @@ router.post(
     }
 
     const job = await query(
-      `SELECT j.id FROM jobs j WHERE j.id = $1 AND ${liveClause('j')}`,
+      `SELECT j.id, j.employer_id FROM jobs j WHERE j.id = $1 AND ${liveClause('j')}`,
       [req.params.jobId]
     );
     if (!job.rows.length) {
@@ -175,6 +176,7 @@ router.post(
         'INSERT INTO applications (job_id, candidate_id) VALUES ($1, $2) RETURNING *',
         [req.params.jobId, req.user.id]
       );
+      pushTo(job.rows[0].employer_id, 'applied', rows[0].id);
       return res.status(201).json({ message: 'Applied successfully!', application: rows[0] });
     } catch (err) {
       if (err.code === '23505') {

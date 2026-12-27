@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -6,13 +6,22 @@ import { StatusBar } from 'expo-status-bar';
 import RootNavigator from './src/navigation/RootNavigator';
 import { SessionProvider, useSession } from './src/session/SessionContext';
 import { BadgesProvider } from './src/session/BadgesContext';
+import { PushProvider } from './src/session/PushContext';
 import { ScreenBackground, Wordmark } from './src/components/Brand';
 import DialogHost from './src/components/DialogHost';
 import { colors } from './src/theme';
 
 function Main() {
   const { ready } = useSession();
-  if (ready) return <RootNavigator />;
+  const [navReady, setNavReady] = useState(false);
+  const onReady = useCallback(() => setNavReady(true), []);
+  if (ready) {
+    return (
+      <PushProvider navReady={navReady}>
+        <RootNavigator onReady={onReady} />
+      </PushProvider>
+    );
+  }
   return (
     <ScreenBackground variant="brand" style={styles.boot}>
       <Wordmark size={44} />

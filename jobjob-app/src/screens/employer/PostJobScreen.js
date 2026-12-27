@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import api, { apiError } from '../../api/client';
 import useDiscardGuard from '../../hooks/useDiscardGuard';
+import { usePush } from '../../session/PushContext';
 import { useSession } from '../../session/SessionContext';
 import CategoryPicker from '../../components/CategoryPicker';
 import { Banner, Button, Field, Section } from '../../components/UI';
@@ -18,6 +19,7 @@ const REQUIRED = [
 
 export default function PostJobScreen({ navigation }) {
   const { user } = useSession();
+  const { offer } = usePush();
   const [categoryId, setCategoryId] = useState(null);
   const [allowance, setAllowance] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -67,6 +69,7 @@ export default function PostJobScreen({ navigation }) {
         contact_email: user.email,
       });
       await notify('Role published', `Candidates can see it now. It stays live for ${current.days} days.`);
+      await offer('We can tell you when someone applies or sends you a message.');
       leave();
     } catch (err) {
       setError(apiError(err, 'Could not publish the role.'));
