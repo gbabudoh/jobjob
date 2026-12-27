@@ -10,6 +10,11 @@ const { readInterview } = require('../utils/interview');
 const { pushTo } = require('../utils/push');
 const { hasBlocked, isBlocked, blockState, BLOCKED } = require('../utils/blocks');
 
+const TAKEN_DOWN = {
+  error: 'JOBJOB removed this role. Contact support@jobjob.co.uk if you think this is a mistake.',
+  code: 'TAKEN_DOWN',
+};
+
 const getStripe = () => {
   const key = process.env.STRIPE_SECRET_KEY;
   return key ? new Stripe(key) : null;
@@ -248,10 +253,11 @@ router.patch(
     }
 
     const owned = await query(
-      'SELECT id, status, expires_at FROM jobs WHERE id = $1 AND employer_id = $2',
+      'SELECT id, status, expires_at, taken_down FROM jobs WHERE id = $1 AND employer_id = $2',
       [req.params.id, req.user.id]
     );
     if (!owned.rows.length) return res.status(404).json({ error: 'Role not found.' });
+    if (owned.rows[0].taken_down && status === 'active') return res.status(403).json(TAKEN_DOWN);
     if (owned.rows[0].status === status) return res.json(owned.rows[0]);
 
     const stale = new Date(owned.rows[0].expires_at).getTime() <= Date.now();
@@ -280,11 +286,13 @@ router.post(
   '/jobs/:id/repost',
   asyncRoute(async (req, res) => {
     const owned = await query(
-      `SELECT j.id, ${liveClause('j')} AS is_live
+      `SELECT j.id, j.taken_down, ${liveClause('j')} AS is_live
          FROM jobs j WHERE j.id = $1 AND j.employer_id = $2`,
       [req.params.id, req.user.id]
     );
     if (!owned.rows.length) return res.status(404).json({ error: 'Role not found.' });
+
+    if (owned.rows[0].taken_down) return res.status(403).json(TAKEN_DOWN);
 
     // A repost starts a fresh 30-day run, so it costs exactly what publishing
     // costs: a free listing while any remain, otherwise a paid credit. A role

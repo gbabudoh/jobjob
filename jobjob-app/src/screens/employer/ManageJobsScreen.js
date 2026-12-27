@@ -22,6 +22,9 @@ function describe(job) {
   const ranOut = new Date(job.expires_at).getTime() <= Date.now();
   const days = Number(job.days_left ?? 0);
 
+  if (job.taken_down) {
+    return { label: 'Removed', tone: 'danger', note: 'Removed by JOBJOB. Contact support@jobjob.co.uk.', action: null };
+  }
   if (closed && !ranOut) {
     return { label: 'Closed', tone: 'neutral', note: 'Hidden from candidates. Re-opening is free.', action: 'reopen' };
   }

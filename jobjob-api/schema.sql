@@ -361,3 +361,11 @@ CREATE TABLE IF NOT EXISTS reports (
 -- One open report per person reported, so tapping again does not pile them up.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open ON reports (reporter_id, reported_id) WHERE closed_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_reports_reported ON reports (reported_id);
+
+-- A report can also be about a job listing, before anyone has applied. `job`
+-- is a copy of the listing, kept if the employer deletes it.
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS job_id UUID REFERENCES jobs(id) ON DELETE SET NULL;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS job    JSONB;
+
+-- Closed by an admin. The employer cannot re-open or repost it.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS taken_down BOOLEAN NOT NULL DEFAULT FALSE;

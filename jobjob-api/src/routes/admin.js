@@ -382,7 +382,7 @@ router.get(
     const { rows } = await query(
       `SELECT j.id, j.title, j.location, j.salary_range, j.status, j.created_at,
               j.description, j.contact_email, j.contact_phone,
-              j.expires_at, j.reposted_at,
+              j.expires_at, j.reposted_at, j.taken_down,
               CASE
                 WHEN j.status <> 'active'  THEN 'closed'
                 WHEN j.expires_at <= now() THEN 'expired'
@@ -412,8 +412,8 @@ router.patch(
       return res.status(400).json({ error: "status must be 'active' or 'closed'." });
     }
     const { rows } = await query(
-      'UPDATE jobs SET status = $1 WHERE id = $2 RETURNING id, title',
-      [status, req.params.id]
+      'UPDATE jobs SET status = $1, taken_down = $3 WHERE id = $2 RETURNING id, title',
+      [status, req.params.id, status === 'closed']
     );
     if (!rows[0]) return res.status(404).json({ error: 'Role not found.' });
 
@@ -642,13 +642,13 @@ router.delete(
 );
 
 // ===============================================================
-// REPORTS — people reported from a conversation in the app
+// REPORTS — people reported from a conversation, and job listings
 // ===============================================================
 router.get(
   '/reports',
   asyncRoute(async (_req, res) => {
     const { rows } = await query(
-      `SELECT r.id, r.reason, r.job_title, r.outcome, r.created_at, r.closed_at,
+      `SELECT r.id, r.reason, r.job_title, r.application_id IS NULL AND r.messages = '[]'::jsonb AS about_job, r.outcome, r.created_at, r.closed_at,
               a.full_name AS reporter_name, a.role AS reporter_role,
               b.full_name AS reported_name, b.company_name AS reported_company, b.role AS reported_role,
               b.status AS reported_status,
@@ -669,10 +669,11 @@ router.get(
       ? await query(
           `SELECT r.*, a.full_name AS reporter_name, a.email AS reporter_email,
                   b.full_name AS reported_name, b.company_name AS reported_company, b.email AS reported_email,
-                  b.role AS reported_role, b.status AS reported_status
+                  b.role AS reported_role, b.status AS reported_status, j.status AS job_status
              FROM reports r
              JOIN users a ON a.id = r.reporter_id
              JOIN users b ON b.id = r.reported_id
+             LEFT JOIN jobs j ON j.id = r.job_id
             WHERE r.id = $1`,
           [req.params.id]
         )
@@ -682,7 +683,8 @@ router.get(
   })
 );
 
-// Suspending the person is a separate call, PATCH /users/:id.
+// Suspending the person is a separate call, PATCH /users/:id. So is taking
+// their listing down, PATCH /jobs/:id/status.
 router.patch(
   '/reports/:id',
   asyncRoute(async (req, res) => {

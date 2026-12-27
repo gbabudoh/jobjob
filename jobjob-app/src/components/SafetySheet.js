@@ -14,6 +14,14 @@ const REASONS = [
   { id: 'other', label: 'Something else' },
 ];
 
+const JOB_REASONS = [
+  { id: 'scam', label: 'Scam or asking for money' },
+  { id: 'fake', label: 'Fake or misleading' },
+  { id: 'abuse', label: 'Offensive or discriminatory' },
+  { id: 'spam', label: 'Spam' },
+  { id: 'other', label: 'Something else' },
+];
+
 const TITLES = { menu: 'Options', report: 'Report', reported: 'Report sent', block: 'Block' };
 
 function Option({ icon, title, onPress, danger, disabled }) {
@@ -32,13 +40,13 @@ function Option({ icon, title, onPress, danger, disabled }) {
 }
 
 /**
- * Report or block the other person in a conversation. One sheet with steps,
- * because iPhones do not open a second sheet reliably while one is closing.
- * Mount it only while it is open. `thread` is the conversation from the API.
+ * Report or block the other person in a conversation (`thread`, from the API),
+ * or report a listing (`job`). One sheet with steps, because iPhones do not
+ * open a second sheet reliably while one is closing. Mount it only while open.
  */
-export default function SafetySheet({ thread, onClose, onChanged }) {
-  const { application_id: applicationId, with_name: name, with_id: personId, blocked } = thread;
-  const [step, setStep] = useState('menu');
+export default function SafetySheet({ thread, job, onClose, onChanged }) {
+  const { application_id: applicationId, with_name: name, with_id: personId, blocked } = thread || {};
+  const [step, setStep] = useState(job ? 'report' : 'menu');
   const [reason, setReason] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -72,12 +80,12 @@ export default function SafetySheet({ thread, onClose, onChanged }) {
     if (!reason) return setError('Choose a reason.');
     if (reason === 'other' && !note.trim()) return setError('Tell us what happened.');
     return run(
-      () => api.post('/reports', { application_id: applicationId, reason, note }),
+      () => api.post('/reports', { ...(job ? { job_id: job.id } : { application_id: applicationId }), reason, note }),
       () => setStep('reported')
     );
   }
 
-  const canBlock = blocked !== 'mine';
+  const canBlock = !job && blocked !== 'mine';
   const footer = {
     report: <Button title="Send report" onPress={report} loading={busy} style={styles.fill} />,
     reported: (
@@ -99,7 +107,7 @@ export default function SafetySheet({ thread, onClose, onChanged }) {
       visible
       title={TITLES[step]}
       onClose={onClose}
-      onBack={step === 'report' || step === 'block' ? () => go('menu') : onClose}
+      onBack={!job && (step === 'report' || step === 'block') ? () => go('menu') : onClose}
       footer={footer}
     >
       {step === 'menu' && (
@@ -115,9 +123,9 @@ export default function SafetySheet({ thread, onClose, onChanged }) {
 
       {step === 'report' && (
         <>
-          <Text style={styles.heading}>What is wrong with {name}?</Text>
+          <Text style={styles.heading}>What is wrong with {job ? 'this job' : name}?</Text>
           <ChoiceChips
-            options={REASONS}
+            options={job ? JOB_REASONS : REASONS}
             value={reason}
             onChange={(id) => {
               setReason(id);
@@ -135,8 +143,10 @@ export default function SafetySheet({ thread, onClose, onChanged }) {
             maxLength={1000}
           />
           <Text style={styles.body}>
-            The JOBJOB team will see this and the recent messages in this conversation. We do not tell {name} that you
-            reported them. If you are in danger, call 999.
+            {job
+              ? 'The JOBJOB team will check this job. We do not tell the employer that you reported it. '
+              : `The JOBJOB team will see this and the recent messages in this conversation. We do not tell ${name} that you reported them. `}
+            If you are in danger, call 999.
           </Text>
         </>
       )}
@@ -144,6 +154,7 @@ export default function SafetySheet({ thread, onClose, onChanged }) {
       {step === 'reported' && (
         <Text style={styles.body}>
           Thank you. The JOBJOB team will look into it.
+          {job ? ' Never pay money or share bank details to get a job.' : ''}
           {canBlock ? ` If you do not want to hear from ${name} again, you can block them too.` : ''}
         </Text>
       )}

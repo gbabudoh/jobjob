@@ -129,6 +129,15 @@ const call = async (method, path, token, body) => {
     ok('they can report back', (await report(boss.token, { reason: 'spam' })).status === 201);
     ok('users cannot read reports', (await call('GET', '/admin/reports', boss.token)).status === 403);
 
+    console.log('\nReporting a job');
+    const reportJob = (token, body) => call('POST', '/reports', token, { job_id: second, ...body });
+    ok('signed-out people cannot report', (await reportJob(null, { reason: 'fake' })).status === 401);
+    ok('employer cannot report their own job', (await reportJob(boss.token, { reason: 'fake' })).status === 404);
+    ok('bad job id refused', (await reportJob(other.token, { reason: 'fake', job_id: 'x' })).status === 404);
+    const fresh = await register('fresh', 'candidate');
+    ok('works without applying', (await reportJob(fresh.token, { reason: 'fake', note: 'No such company' })).status === 201);
+    ok('once until it is handled', (await reportJob(fresh.token, { reason: 'scam' })).status === 409);
+
     if (!process.env.ADMIN_EMAIL) {
       console.log('  (admin checks skipped)');
     } else {
@@ -137,7 +146,7 @@ const call = async (method, path, token, body) => {
       ).body.token;
       const list = async () => (await call('GET', '/admin/reports', admin)).body;
       const mine = (await list()).find((r) => r.reported_name === 'boss' && r.reason === 'scam' && !r.closed_at);
-      ok('admin sees it', !!mine && mine.times_reported === 1);
+      ok('admin sees it, and how often they were reported', mine?.times_reported === 2, mine);
       const full = (await call('GET', `/admin/reports/${mine.id}`, admin)).body;
       ok('with the note and who sent what', full.note === 'Asked for money' && full.messages[0].from === 'reported' && /£50/.test(full.messages[0].body) && full.messages.at(-1).from === 'reporter', full.messages);
       await call('DELETE', `/employer/jobs/${job}`, boss.token);
@@ -146,6 +155,24 @@ const call = async (method, path, token, body) => {
       const close = (outcome) => call('PATCH', `/admin/reports/${mine.id}`, admin, { outcome });
       ok('bad outcome refused', (await close('x')).status === 400);
       ok('unknown report', (await call('GET', '/admin/reports/x', admin)).status === 404);
+
+      const jobReport = (await list()).find((r) => r.reporter_name === 'fresh');
+      ok('admin sees it is about a job', jobReport.about_job === true && jobReport.job_title === `Safety Two ${stamp}`, jobReport);
+      ok('chat reports are not', mine.about_job === false);
+      const jobFull = (await call('GET', `/admin/reports/${jobReport.id}`, admin)).body;
+      ok('with a copy of the listing', jobFull.job.description === 'd' && jobFull.messages.length === 0 && jobFull.job_status === 'active');
+      const adminSet = (status) => call('PATCH', `/admin/jobs/${second}/status`, admin, { status });
+      const bossSet = (status) => call('PATCH', `/employer/jobs/${second}/status`, boss.token, { status });
+      await bossSet('closed');
+      ok('employer can re-open a role they closed', (await bossSet('active')).status === 200);
+      await adminSet('closed');
+      ok('removed job cannot be re-opened', (await bossSet('active')).status === 403);
+      ok('or reposted', (await call('POST', `/employer/jobs/${second}/repost`, boss.token)).status === 403);
+      ok('employer sees it was removed', (await call('GET', '/employer/jobs', boss.token)).body.jobs.find((j) => j.id === second).taken_down === true);
+      ok('and it is hidden', (await call('GET', `/jobs?search=Safety Two ${stamp}`)).body.length === 0);
+      await adminSet('active');
+      await bossSet('closed');
+      ok('admin can put it back for good', (await bossSet('active')).status === 200);
 
       const listed = async () => (await call('GET', `/jobs?search=Safety Two ${stamp}`)).body.length;
       const suspend = (status) => call('PATCH', `/admin/users/${boss.id}`, admin, { status });

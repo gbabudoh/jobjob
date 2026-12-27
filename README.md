@@ -192,7 +192,8 @@ before deploying them**, which adds the `messages`, `password_resets`, `invites`
   employer they blocked. Steps an employer takes to tidy up (Reviewed, Not selected) still work but
   send nothing. Reports appear in the admin console under *Reports* with a copy of the last 50
   messages, where you can suspend the person or close the report. Suspending an employer also hides
-  their roles. Check it with `node test-safety.js`.
+  their roles. *Report this job* on a role's page works the same way before anyone has applied, with
+  a copy of the listing. A role an admin closes stays closed: the employer cannot re-open or repost it. Check it with `node test-safety.js`.
 - **Forgot password:** requests appear in the admin console under *Password resets*. Create a
   code there and send it to the email address shown, from your own mailbox. Codes work once,
   last 24 hours and lock after 5 wrong tries. Never give a code out over the phone or to a
@@ -279,7 +280,7 @@ sees those once the candidate applies to them.
 | GET | `/api/blocks` | candidate, employer | People you have blocked |
 | POST | `/api/blocks` | candidate, employer | Block the other person in a conversation (`application_id`) |
 | DELETE | `/api/blocks/:userId` | candidate, employer | Unblock |
-| POST | `/api/reports` | candidate, employer | Report them: `application_id`, `reason`, `note` (409 while one is open) |
+| POST | `/api/reports` | candidate, employer | Report a person (`application_id`) or a listing (`job_id`) with a `reason` and `note` (409 while one is open) |
 | POST | `/api/push-tokens` | candidate, employer | Notify this phone |
 | DELETE | `/api/push-tokens` | the phone itself | Stop notifying it |
 | GET | `/api/employer/submit-box` | employer | Applicants with full CVs |

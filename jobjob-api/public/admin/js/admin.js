@@ -225,7 +225,7 @@
     '/employers':    { title: 'Employers',    sub: 'Everyone hiring, and their listing caps', render: function () { viewUsers('employer'); } },
     '/admins':       { title: 'Admins',       sub: 'Staff with access to this console',       render: function () { viewUsers('admin'); } },
     '/resets':       { title: 'Password resets', sub: 'People who cannot sign in',              render: viewResets },
-    '/reports':      { title: 'Reports',      sub: 'People reported from a conversation',     render: viewReports },
+    '/reports':      { title: 'Reports',      sub: 'Reported people and job listings',        render: viewReports },
     '/jobs':         { title: 'Job listings', sub: 'Moderate everything posted',              render: viewJobs },
     '/applications': { title: 'Applications', sub: 'Who applied to what',                     render: viewApplications },
     '/sponsorships': { title: 'Sponsorships', sub: 'Paid banner campaigns and performance',   render: viewSponsorships },
@@ -990,9 +990,9 @@
      =========================================================== */
   var REASONS = {
     scam: 'Scam or asking for money',
-    abuse: 'Abuse or harassment',
+    abuse: 'Abusive or offensive',
     spam: 'Spam',
-    fake: 'Fake job or person',
+    fake: 'Fake or misleading',
     other: 'Something else'
   };
 
@@ -1018,11 +1018,11 @@
       countReports(rows);
       if (!rows.length) {
         rowsEl.innerHTML = '<tr><td colspan="7">' +
-          empty('⚑', 'No reports', 'When someone reports a person from a conversation in the app, it appears here.') + '</td></tr>';
+          empty('⚑', 'No reports', 'When someone reports a person or a job in the app, it appears here.') + '</td></tr>';
         return;
       }
       rowsEl.innerHTML = rows.map(function (r) {
-        var sub = [r.reported_company, r.times_reported > 1 ? 'Reported ' + num(r.times_reported) + ' times' : '',
+        var sub = [r.about_job ? 'Job: ' + r.job_title : r.reported_company, r.times_reported > 1 ? 'Reported ' + num(r.times_reported) + ' times' : '',
           r.reported_status === 'suspended' ? 'Suspended' : ''].filter(Boolean).join(' · ');
         return '<tr><td><div class="cell-main">' + esc(r.reported_name) + '</div><div class="cell-sub">' + esc(sub) + '</div></td>' +
           '<td>' + rolePill(r.reported_role) + '</td>' +
@@ -1052,10 +1052,13 @@
       dd('Reported', esc(r.reported_name) + '<br><span class="muted">' + esc(r.reported_email) + '</span>' +
         (suspended ? ' <span class="badge danger">Suspended</span>' : '')) +
       dd('Reported by', esc(r.reporter_name) + '<br><span class="muted">' + esc(r.reporter_email) + '</span>') +
-      dd('Job listing', esc(r.job_title || '—')) +
+      dd('Job listing', esc(r.job_title || '—') + (r.job_status ? ' ' + jobBadge(r.job_status) : ' <span class="muted">Deleted</span>')) +
       dd('When', fmtDateTime(r.created_at)) +
       '</dl>' +
       (r.note ? '<div class="section-label">What they said</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(r.note) + '</p>' : '') +
+      (r.job ? '<div class="section-label">The job when it was reported</div>' +
+        '<p class="muted">' + esc([r.job.location, r.job.salary_range].filter(Boolean).join(' · ')) + '</p>' +
+        '<p style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(r.job.description) + '</p>' : '') +
       '<div class="section-label">Messages when it was reported</div>' +
       (r.messages.length ? r.messages.map(function (m) {
         return '<div class="mini-row"><div style="min-width:0"><div class="cell-sub">' + esc(names[m.from]) +
@@ -1065,6 +1068,7 @@
 
     var foot = r.closed_at ? '' :
       (suspended ? '' : '<button class="btn btn-warn" id="reportSuspend">Suspend account</button>') +
+      (r.job_status === 'active' ? '<button class="btn btn-warn" id="reportTakeDown">Remove job</button>' : '') +
       '<button class="btn" id="reportAction">Close: action taken</button>' +
       '<button class="btn btn-ghost" id="reportNone">Close: no action</button>';
     openDrawer('Report', r.reported_name, body, foot);
@@ -1088,6 +1092,15 @@
         api('/users/' + r.reported_id, { method: 'PATCH', body: { status: 'suspended', suspension_reason: reason } })
           .then(function () { return close('action', 'Account suspended and report closed'); })
           .catch(failed);
+      });
+    }
+    if ($('reportTakeDown')) {
+      $('reportTakeDown').addEventListener('click', function () {
+        confirmThen('Remove "' + r.job_title + '" from JOBJOB? The employer cannot re-open it. You can, under Job listings.', function () {
+          api('/jobs/' + r.job_id + '/status', { method: 'PATCH', body: { status: 'closed' } })
+            .then(function () { return close('action', 'Job removed and report closed'); })
+            .catch(failed);
+        });
       });
     }
     $('reportAction').addEventListener('click', function () { close('action', 'Report closed').catch(failed); });

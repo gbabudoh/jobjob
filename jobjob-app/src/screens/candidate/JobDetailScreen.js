@@ -1,17 +1,19 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api, { apiError } from '../../api/client';
 import useRemoteList from '../../hooks/useRemoteList';
 import { Banner, Button, Card, Empty, Loading, Meta, Section } from '../../components/UI';
 import InterviewCard from '../../components/InterviewCard';
 import Journey from '../../components/Journey';
+import SafetySheet from '../../components/SafetySheet';
 import { ScreenBackground } from '../../components/Brand';
 import { usePush } from '../../session/PushContext';
 import { recall } from '../../utils/recordCache';
 import { formatDate } from '../../utils/format';
 import { notify, confirm } from '../../utils/dialog';
-import { colors, layout, spacing } from '../../theme';
+import { colors, layout, spacing, TOUCH } from '../../theme';
 
 const isOpen = (job) =>
   (job.status || 'active') === 'active' &&
@@ -31,6 +33,7 @@ export default function JobDetailScreen({ route, navigation }) {
   const { bottom } = useSafeAreaInsets();
   const { offer } = usePush();
   const [applying, setApplying] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   const fetchAll = useCallback(async () => {
     const [job, applications] = await Promise.all([
@@ -122,6 +125,15 @@ export default function JobDetailScreen({ route, navigation }) {
         <Section title="About the role">
           <Text style={styles.body}>{job.description}</Text>
         </Section>
+
+        <Pressable
+          onPress={() => setReporting(true)}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.report, pressed && { opacity: 0.6 }]}
+        >
+          <Ionicons name="flag-outline" size={18} color={colors.dim} />
+          <Text style={styles.reportText}>Report this job</Text>
+        </Pressable>
       </ScrollView>
 
       <View style={[styles.bar, { paddingBottom: bottom + 12 }]}>
@@ -142,6 +154,7 @@ export default function JobDetailScreen({ route, navigation }) {
           )}
         </View>
       </View>
+      {reporting && <SafetySheet job={job} onClose={() => setReporting(false)} />}
     </ScreenBackground>
   );
 }
@@ -159,5 +172,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: 12,
   },
+  report: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 6, minHeight: TOUCH, paddingHorizontal: spacing.md },
+  reportText: { fontSize: 14.5, fontWeight: '600', color: colors.dim },
   note: { color: colors.muted, fontSize: 13, textAlign: 'center' },
 });

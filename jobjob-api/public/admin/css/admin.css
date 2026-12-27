@@ -445,6 +445,7 @@ textarea { min-height: 80px; resize: vertical; }
 .drawer-close:hover { color: var(--text); background: var(--raised); }
 .drawer-body { padding: 20px; overflow-y: auto; flex: 1; }
 .drawer-foot {
+  flex-wrap: wrap;
   padding: 14px 20px; border-top: 1px solid var(--line);
   background: var(--surface-2); display: flex; gap: 8px; flex-shrink: 0;
 }
