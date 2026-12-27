@@ -40,7 +40,7 @@ export default function InviteButton({ candidate, onInvited, onPostRole }) {
   return (
     <View style={{ gap: 8 }}>
       <Button title="Invite to apply" icon="paper-plane-outline" onPress={() => show(true)} disabled={!roles} />
-      <Text style={styles.note}>You will see their email and phone if they apply.</Text>
+      <Text style={styles.note}>You can message them once they apply.</Text>
 
       <Sheet visible={open} title="Invite to which role?" onClose={() => show(false)}>
         <Banner text={error} tone="danger" />

@@ -56,7 +56,8 @@ const call = async (method, path, token, body) => {
     ok('malformed id is a 404', (await call('GET', '/employer/applications/abc', boss)).status === 404);
     ok('still new, nobody told', (await mine()).status === 'pending' && (await unread(cand)) === 0);
     const opened = (await call('GET', app, boss)).body;
-    ok('opening it marks it reviewed', opened.application_status === 'reviewed' && opened.phone === '07700 900111', opened);
+    ok('opening it marks it reviewed', opened.application_status === 'reviewed', opened);
+    ok('contact details stay hidden', opened.phone === null && opened.candidate_email === null, opened);
     ok('candidate is told', (await unread(cand)) === 1);
     await Promise.all([1, 2, 3].map(() => call('GET', app, boss)));
     ok('only once', (await unread(cand)) === 1);
@@ -113,9 +114,40 @@ const call = async (method, path, token, body) => {
     ok('the old one cannot be accepted', (await reply(cards[1].id, { answer: 'accepted' })).status === 409);
     ok('the new one can', (await reply(cards[0].id, { answer: 'accepted' })).status === 200);
     ok('employer sees it accepted', (await call('GET', app, boss)).body.interview.state === 'accepted');
+    ok('an in-person interview shares nothing', (await call('GET', app, boss)).body.phone === null);
+
+    console.log('\nSharing contact details');
+    // Every place an employer reads an application from must agree.
+    const seen = async (path = id) => {
+      const one = (await call('GET', `/employer/applications/${path}`, boss)).body;
+      const box = (await call('GET', '/employer/submit-box', boss)).body.find((r) => r.application_id === path);
+      const role = (await call('GET', `/employer/jobs/${job.id}/applications`, boss)).body.find((r) => r.id === path);
+      const views = [[one.phone, one.candidate_email], [box.phone, box.candidate_email], [role.cv.phone, role.candidate_email]];
+      const [first] = views.map((v) => JSON.stringify(v.map(Boolean)));
+      return views.every((v) => JSON.stringify(v.map(Boolean)) === first) ? first : `disagree ${JSON.stringify(views)}`;
+    };
+    const NONE = '[false,false]';
+    const PHONE = '[true,false]';
+    const BOTH = '[true,true]';
+    await book({ mode: 'phone', starts_at: day(4) });
+    const ring = (await thread()).messages[0].interview.id;
+    ok('phone interview offered: hidden', (await seen()) === NONE, await seen());
+    await call('POST', '/cv', cand, { location: 'Leeds', phone: ' ' });
+    const noNumber = await reply(ring, { answer: 'accepted' });
+    ok('accepting needs a number to call', noNumber.status === 409 && /phone number/.test(noNumber.body.error), noNumber);
+    await call('POST', '/cv', cand, { location: 'Leeds', phone: '07700 900111' });
+    await reply(ring, { answer: 'accepted' });
+    ok('accepted: phone only', (await seen()) === PHONE, await seen());
+    await call('POST', '/blocks', cand, { application_id: id });
+    ok('hidden again after a block', (await seen()) === NONE, await seen());
+    await call('DELETE', `/blocks/${job.employer_id}`, cand);
+    ok('back after unblocking', (await seen()) === PHONE, await seen());
+    await reply(ring, { answer: 'declined' });
+    ok('declined: hidden', (await seen()) === NONE, await seen());
 
     console.log('\nOutcome');
     ok('hired', (await to('hired')).status === 200);
+    ok('hired: phone and email', (await seen()) === BOTH, await seen());
     ok('candidate is congratulated', /Congratulations/.test((await thread()).messages[0].body) && (await mine()).status === 'hired');
     ok('hired is final', (await to('rejected')).status === 409);
     ok('no answers after the outcome', (await reply(cards[0].id, { answer: 'declined' })).status === 409);
@@ -123,7 +155,10 @@ const call = async (method, path, token, body) => {
     const second = `/employer/applications/${await apply(other)}`;
     ok('cannot hire someone unopened', (await to('hired', boss, second)).status === 409);
     await call('POST', `${second}/interviews`, boss, { mode: 'phone', starts_at: day(1) });
+    await reply((await call('GET', second, boss)).body.interview.id, { answer: 'accepted' }, other);
+    ok('second candidate shares their phone', (await seen(second.split('/').pop())) === PHONE);
     ok('not selected', (await to('rejected', boss, second)).status === 200);
+    ok('not selected: hidden', (await seen(second.split('/').pop())) === NONE);
     ok('which cancels the interview', (await call('GET', second, boss)).body.interview === null);
     ok('can be reconsidered', (await to('shortlisted', boss, second)).status === 200);
   } catch (err) {

@@ -61,7 +61,6 @@ const call = async (method, path, token, body) => {
     console.log('\nBefore a block');
     ok('nobody is blocked', (await thread(cand.token)).body.blocked === null);
     ok('messages work', (await say(boss.token, 'Send me £50 to hold the job')).status === 201);
-    ok('employer sees contact details', (await applicant()).candidate_email === cand.email);
     ok('candidate is found in search', await found());
     ok('interview invite sent', (await interview()).status === 200);
     const invited = (await thread(cand.token)).body.messages.find((m) => m.interview).interview.id;
@@ -108,7 +107,7 @@ const call = async (method, path, token, body) => {
     ok('the blocked person cannot lift it', (await say(boss.token, 'hi')).status === 403);
     ok('unblock works', (await unblock(cand.token, boss.id)).status === 200 && (await thread(cand.token)).body.blocked === null);
     ok('messages work again', (await say(cand.token, 'hello again')).status === 201);
-    ok('contact details return', (await applicant()).candidate_email === cand.email);
+    ok('employer sees it is open again', (await applicant()).blocked === null);
     ok('invite returns', (await call('GET', '/invites', cand.token)).body.length === 1);
     await block(boss.token);
     ok('employer can block too', (await thread(cand.token)).body.blocked === 'theirs' && (await say(cand.token, 'x')).status === 403);

@@ -39,7 +39,11 @@ export default function InterviewCard({ interview: v, applicationId, live, onCha
   const current = live && !['replaced', 'cancelled'].includes(v.state);
   const canReply = current && !passed && side === 'candidate' && v.state !== 'declined';
   const mode = MODE[v.mode];
-  const where = v.mode === 'phone' ? (side === 'employer' ? 'You call the number on their CV' : 'They will call the number on your CV') : v.place;
+  const phoneNote = {
+    candidate: 'They will call the number on your CV',
+    employer: v.state === 'accepted' ? 'You call them' : 'You call them. You get their number when they accept',
+  };
+  const where = v.mode === 'phone' ? phoneNote[side] : v.place;
 
   async function reply(answer, text) {
     setBusy(true);
@@ -80,6 +84,9 @@ export default function InterviewCard({ interview: v, applicationId, live, onCha
         <Button title="Open video call" icon="videocam-outline" variant="ghost" onPress={() => Linking.openURL(v.place)} />
       )}
 
+      {canReply && v.mode === 'phone' && v.state !== 'accepted' && (
+        <Text style={styles.small}>If you accept, the employer can see your phone number.</Text>
+      )}
       {canReply && (
         <View style={{ gap: 8 }}>
           {v.state !== 'accepted' && <Button title="Accept interview" onPress={() => reply('accepted')} loading={busy} />}

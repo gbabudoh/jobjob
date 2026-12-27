@@ -24,7 +24,7 @@ const PROGRESS = {
   pending: 'You will see it here when the employer opens your application.',
   reviewed: 'The employer has looked at your CV.',
   shortlisted: 'Good news, you are on the shortlist.',
-  hired: 'Congratulations, you got the role!',
+  hired: 'Congratulations, you got the role! The employer can now see your email and phone.',
   rejected: 'The employer is not taking this application further.',
 };
 
@@ -149,7 +149,7 @@ export default function JobDetailScreen({ route, navigation }) {
           ) : (
             <>
               <Button title="Apply with my CV" onPress={apply} loading={applying} disabled={loading} />
-              <Text style={styles.note}>The employer will see your CV and contact details. You can message them once you apply.</Text>
+              <Text style={styles.note}>The employer will see your CV and can message you. Your email and phone stay hidden unless you accept a phone interview or get hired.</Text>
             </>
           )}
         </View>

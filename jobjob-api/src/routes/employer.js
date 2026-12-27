@@ -24,7 +24,7 @@ const router = express.Router();
 router.use(authenticate(['employer']));
 
 // GET /api/employer/candidates — search CVs whose owners opted in.
-// Contact details are left out: candidates share those by applying.
+// Contact details are left out: see EMAIL and PHONE below.
 router.get(
   '/candidates',
   asyncRoute(async (req, res) => {
@@ -349,8 +349,19 @@ router.delete(
   })
 );
 
-/** Contact details are withheld from an employer the candidate has blocked. */
-const contact = (column) => `CASE WHEN NOT ${hasBlocked('u.id', 'j.employer_id')} THEN ${column} END`;
+/**
+ * An applicant's contact details, null until the employer needs them: the phone
+ * number once the candidate accepts a phone interview, and both once hired.
+ * Never for an employer the candidate has blocked.
+ */
+const sharedWhen = (condition, column) =>
+  `CASE WHEN (${condition}) AND NOT ${hasBlocked('u.id', 'j.employer_id')} THEN ${column} END`;
+const EMAIL = sharedWhen("a.status = 'hired'", 'u.email');
+const PHONE = sharedWhen(
+  `a.status = 'hired' OR (a.status = 'interview' AND EXISTS (
+     SELECT 1 FROM interviews iv WHERE iv.application_id = a.id AND iv.mode = 'phone' AND iv.state = 'accepted'))`,
+  'c.phone'
+);
 
 // GET /api/employer/jobs/:id/applications — applicants for one role, with their CV
 router.get(
@@ -362,9 +373,9 @@ router.get(
               a.applied_at,
               u.id        AS candidate_id,
               u.full_name AS candidate_name,
-              ${contact('u.email')} AS candidate_email,
+              ${EMAIL} AS candidate_email,
               json_build_object(
-                'phone', ${contact('c.phone')},
+                'phone', ${PHONE},
                 'location', c.location,
                 'summary', c.summary,
                 'experience', COALESCE(c.experience, '[]'::jsonb),
@@ -388,7 +399,7 @@ const APPLICANT_COLS = `
   a.id AS application_id, a.status AS application_status, a.applied_at,
   j.id AS job_id, j.title AS job_title,
   u.id AS candidate_id, u.full_name AS candidate_name,
-  ${contact('u.email')} AS candidate_email, ${contact('c.phone')} AS phone,
+  ${EMAIL} AS candidate_email, ${PHONE} AS phone,
   c.location, c.summary, c.experience, c.education, c.skills, c.updated_at AS cv_updated_at`;
 
 const APPLICANTS = `

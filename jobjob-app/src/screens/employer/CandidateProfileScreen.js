@@ -96,28 +96,38 @@ export default function CandidateProfileScreen({ route, navigation }) {
             />
           )}
           {applicationId ? (
-            <View style={[styles.row, !c.email && !c.phone && { display: 'none' }]}>
-              {!!c.email && (
-                <Button
-                  title="Email"
-                  icon="mail-outline"
-                  variant="ghost"
-                  onPress={() => Linking.openURL(`mailto:${c.email}`)}
-                  style={styles.small}
-                />
-              )}
-              {!!c.phone && (
-                <Button
-                  title="Call"
-                  icon="call-outline"
-                  variant="ghost"
-                  onPress={() => Linking.openURL(`tel:${c.phone}`)}
-                  style={styles.small}
-                />
-              )}
-            </View>
+            Boolean(c.email || c.phone) && (
+              <View style={{ gap: 8 }}>
+                <View style={styles.row}>
+                  {!!c.email && (
+                    <Button
+                      title="Email"
+                      icon="mail-outline"
+                      variant="ghost"
+                      onPress={() => Linking.openURL(`mailto:${c.email}`)}
+                      style={styles.small}
+                    />
+                  )}
+                  {!!c.phone && (
+                    <Button
+                      title="Call"
+                      icon="call-outline"
+                      variant="ghost"
+                      onPress={() => Linking.openURL(`tel:${c.phone}`)}
+                      style={styles.small}
+                    />
+                  )}
+                </View>
+                <Text style={styles.hint}>Calls and emails use your own phone and email, not JOBJOB.</Text>
+              </View>
+            )
           ) : (
             <InviteButton candidate={c} onInvited={reload} onPostRole={() => navigation.navigate('PostJob')} />
+          )}
+          {!!applicationId && !c.phone && !c.blocked && ['reviewed', 'shortlisted', 'interview'].includes(c.status) && (
+            <Text style={styles.hint}>
+              You get their phone number when they accept a phone interview, and their email too if you hire them.
+            </Text>
           )}
         </Card>
 
@@ -173,6 +183,7 @@ function Entry({ title, place, entry }) {
 }
 
 const styles = StyleSheet.create({
+  hint: { fontSize: 13, lineHeight: 19, color: colors.muted, textAlign: 'center' },
   head: { flexDirection: 'row', gap: spacing.md },
   row: { flexDirection: 'row', gap: spacing.sm },
   small: { flex: 1, minHeight: 44 },

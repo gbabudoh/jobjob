@@ -244,7 +244,10 @@ eas init                       # creates the project ID in app.json: commit that
 **Who sees contact details:** `/api/jobs` never returns an employer's email or phone; candidates
 apply, then message. Candidate search only covers CVs whose owner switched on *Let employers find
 my CV* (`cvs.is_searchable`, off by default) and never returns their email or phone. An employer
-sees those once the candidate applies to them.
+gets an applicant's phone number when they accept a phone interview, and their phone and email when
+hired. Until then, after *Not selected*, or if the candidate blocks them, the API sends `null`, so
+the CV download leaves them out too. The rule is `EMAIL` and `PHONE` in
+`jobjob-api/src/routes/employer.js`.
 
 
 | Method | Endpoint | Who | Purpose |

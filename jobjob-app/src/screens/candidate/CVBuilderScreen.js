@@ -185,6 +185,7 @@ export default function CVBuilderScreen({ navigation, route }) {
               onChangeText={setField('phone')}
               placeholder="07700 900000"
               keyboardType="phone-pad"
+              hint="Employers only see this if you accept a phone interview or get hired."
             />
           </Section>
 
@@ -246,7 +247,7 @@ export default function CVBuilderScreen({ navigation, route }) {
             </View>
             <Text style={styles.none}>
               {cv.searchable
-                ? 'Any employer on JOBJOB can find your name and CV and invite you to apply. Your email and phone stay hidden until you apply to them.'
+                ? 'Any employer on JOBJOB can find your name and CV and invite you to apply. They cannot see your email or phone.'
                 : 'Only employers you apply to can see your CV.'}
             </Text>
           </Section>

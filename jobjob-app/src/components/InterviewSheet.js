@@ -77,7 +77,7 @@ export default function InterviewSheet({ applicationId, previous, onClose, onSen
       <View style={styles.group}>
         <Text style={styles.label}>How</Text>
         <ChoiceChips options={MODES} value={mode} onChange={pickMode} />
-        {mode === 'phone' && <Text style={styles.hint}>You call them on the number in their CV.</Text>}
+        {mode === 'phone' && <Text style={styles.hint}>You call them. You get their number when they accept.</Text>}
       </View>
       {mode === 'in_person' && (
         <Field label="Address" value={place} onChangeText={setPlace} placeholder="Where should they go?" maxLength={500} />

@@ -39,13 +39,19 @@ router.post(
       );
       if (!apps[0]) return { status: 404, error: 'Interview not found.' };
       if (apps[0].blocked) return { status: 403, error: BLOCKED.error };
-      const { rows } = await client.query('SELECT state, starts_at FROM interviews WHERE id = $1', [req.params.id]);
-      const { state, starts_at: startsAt } = rows[0];
+      const { rows } = await client.query('SELECT state, starts_at, mode FROM interviews WHERE id = $1', [req.params.id]);
+      const { state, starts_at: startsAt, mode } = rows[0];
       if (apps[0].status !== 'interview' || !['invited', 'accepted', 'new_time'].includes(state)) {
         return { status: 409, error: 'This interview invite is no longer open.' };
       }
       if (startsAt <= new Date()) return { status: 409, error: 'This interview time has passed.' };
       if (state === answer && !note) return {};
+      if (answer === 'accepted' && mode === 'phone') {
+        const cv = await client.query("SELECT 1 FROM cvs WHERE candidate_id = $1 AND trim(phone) <> ''", [req.user.id]);
+        if (!cv.rows[0]) {
+          return { status: 409, error: 'The employer needs a number to call. Add your phone number in My CV, then accept.' };
+        }
+      }
 
       await client.query('UPDATE interviews SET state = $2 WHERE id = $1', [req.params.id, answer]);
       await client.query('INSERT INTO messages (application_id, sender_id, body) VALUES ($1, $2, $3)', [
