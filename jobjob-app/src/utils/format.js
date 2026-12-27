@@ -12,6 +12,11 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** "Mon 28 Dec", in the device's own time zone. Takes a Date. */
 export const formatDay = (d) => `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 
+const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "December 2026". Takes a Date. */
+export const formatMonth = (d) => `${LONG_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+
 /** "09:30", in the device's own time zone. Takes a Date. */
 export const formatTime = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 

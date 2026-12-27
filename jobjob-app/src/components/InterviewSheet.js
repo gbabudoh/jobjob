@@ -1,47 +1,24 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import api, { apiError } from '../api/client';
+import DateTimePicker from './DateTimePicker';
 import Sheet from './Sheet';
 import { Banner, Button, ChoiceChips, Field } from './UI';
 import { colors } from '../theme';
-import { formatDay, formatTime } from '../utils/format';
 
-const DAYS_AHEAD = 42;
 const MODES = [
   { id: 'in_person', label: 'In person' },
   { id: 'phone', label: 'Phone' },
   { id: 'video', label: 'Video' },
 ];
 
-/** Half-hour slots from 7:00 to 20:30 on that day, leaving out any that have passed. */
-function slotsOn(day) {
-  const slots = [];
-  for (let half = 14; half <= 41; half++) {
-    const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(half / 2), (half % 2) * 30);
-    if (at.getTime() > Date.now()) slots.push({ id: at.toISOString(), label: formatTime(at) });
-  }
-  return slots;
-}
-
-function nextDays() {
-  const now = new Date();
-  const days = [];
-  for (let i = 0; i < DAYS_AHEAD; i++) {
-    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-    const slots = slotsOn(day);
-    if (slots.length) days.push({ id: day.toDateString(), label: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : formatDay(day), slots });
-  }
-  return days;
-}
-
 /**
  * The employer's interview form. Mount it only while it is open, so it starts
  * fresh. `previous` is the interview being moved, if there is one.
  */
 export default function InterviewSheet({ applicationId, previous, onClose, onSent }) {
-  const days = useMemo(nextDays, []);
-  const [dayId, setDayId] = useState(null);
-  const [startsAt, setStartsAt] = useState(null);
+  const [day, setDay] = useState(null);
+  const [time, setTime] = useState(null);
   const [mode, setMode] = useState(previous?.mode || 'in_person');
   const [place, setPlace] = useState(previous?.place || '');
   const [note, setNote] = useState(previous?.note || '');
@@ -49,9 +26,7 @@ export default function InterviewSheet({ applicationId, previous, onClose, onSen
   const [error, setError] = useState('');
 
   // Any change may have fixed the problem, so stop showing it.
-  useEffect(() => setError(''), [startsAt, mode, place, note]);
-
-  const day = days.find((d) => d.id === dayId);
+  useEffect(() => setError(''), [day, time, mode, place, note]);
 
   function pickMode(next) {
     if (next === mode) return;
@@ -60,11 +35,17 @@ export default function InterviewSheet({ applicationId, previous, onClose, onSen
   }
 
   async function send() {
-    if (!startsAt) return setError('Choose a day and time.');
+    if (!day) return setError('Choose a day.');
+    if (!time) return setError('Choose a start time.');
     setSending(true);
     setError('');
     try {
-      await api.post(`/employer/applications/${applicationId}/interviews`, { starts_at: startsAt, mode, place, note });
+      await api.post(`/employer/applications/${applicationId}/interviews`, {
+        starts_at: time.toISOString(),
+        mode,
+        place,
+        note,
+      });
     } catch (err) {
       setSending(false);
       return setError(apiError(err, 'Could not send the invite.'));
@@ -85,24 +66,14 @@ export default function InterviewSheet({ applicationId, previous, onClose, onSen
         </View>
       }
     >
-      <View style={styles.group}>
-        <Text style={styles.label}>Day</Text>
-        <ChoiceChips
-          scroll
-          options={days}
-          value={dayId}
-          onChange={(id) => {
-            setDayId(id);
-            setStartsAt(null);
-          }}
-        />
-      </View>
-      {!!day && (
-        <View style={styles.group}>
-          <Text style={styles.label}>Start time</Text>
-          <ChoiceChips options={day.slots} value={startsAt} onChange={setStartsAt} />
-        </View>
-      )}
+      <DateTimePicker
+        day={day}
+        time={time}
+        onChange={(nextDay, nextTime) => {
+          setDay(nextDay);
+          setTime(nextTime);
+        }}
+      />
       <View style={styles.group}>
         <Text style={styles.label}>How</Text>
         <ChoiceChips options={MODES} value={mode} onChange={pickMode} />

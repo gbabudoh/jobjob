@@ -1,17 +1,19 @@
 import axios from 'axios';
+import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { getToken } from '../session/storage';
 
 /**
- * Base URL resolution order:
- *   1. app.json -> expo.extra.apiBaseUrl
- *   2. production fallback
- * NOTE: app.json currently points at http://localhost:4000 for local browser
- * testing. Change extra.apiBaseUrl to your live API before any release build.
- * On a physical phone use your machine's LAN IP, not localhost.
+ * The API's address: app.json -> expo.extra.apiBaseUrl, else production.
+ *
+ * While developing, app.json says localhost. On a phone that would mean the
+ * phone itself, so it is swapped for the computer that served the app. Change
+ * extra.apiBaseUrl to your live API before any release build.
  */
-const baseURL =
+const configured =
   Constants.expoConfig?.extra?.apiBaseUrl?.replace(/\/+$/, '') || 'https://api.jobjob.co.uk';
+const devHost = __DEV__ && Platform.OS !== 'web' && Constants.expoConfig?.hostUri?.split(':')[0];
+const baseURL = devHost ? configured.replace('//localhost', `//${devHost}`) : configured;
 
 const api = axios.create({
   baseURL: `${baseURL}/api`,
