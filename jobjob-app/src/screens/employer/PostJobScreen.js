@@ -14,7 +14,6 @@ const REQUIRED = [
   ['title', 'Add a job title.'],
   ['description', 'Add a role description.'],
   ['location', 'Add a location.'],
-  ['contact_email', 'Add a contact email.'],
 ];
 
 export default function PostJobScreen({ navigation }) {
@@ -28,13 +27,11 @@ export default function PostJobScreen({ navigation }) {
     description: '',
     location: '',
     salary_range: '',
-    contact_email: user?.email || '',
-    contact_phone: '',
   });
 
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
 
-  const dirty = ['title', 'description', 'location', 'salary_range', 'contact_phone'].some((k) => form[k].trim());
+  const dirty = Object.keys(form).some((k) => form[k].trim());
   const leave = useDiscardGuard(navigation, dirty, 'this role');
 
   const loadAllowance = useCallback(async () => {
@@ -63,7 +60,12 @@ export default function PostJobScreen({ navigation }) {
       }
 
       const values = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim() || undefined]));
-      await api.post('/jobs', { ...values, category_id: categoryId || undefined });
+      await api.post('/jobs', {
+        ...values,
+        category_id: categoryId || undefined,
+        // Kept for JOBJOB's own records. Candidates are never shown it.
+        contact_email: user.email,
+      });
       await notify('Role published', `Candidates can see it now. It stays live for ${current.days} days.`);
       leave();
     } catch (err) {
@@ -103,24 +105,6 @@ export default function PostJobScreen({ navigation }) {
             />
           </Section>
 
-          <Section title="How candidates reach you">
-            <Field
-              label="Email"
-              value={form.contact_email}
-              onChangeText={set('contact_email')}
-              placeholder="hiring@acme.co.uk"
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-            <Field
-              label="Phone (optional)"
-              value={form.contact_phone}
-              onChangeText={set('contact_phone')}
-              placeholder="0121 496 0000"
-              keyboardType="phone-pad"
-            />
-          </Section>
-
           <Banner text={error} tone="danger" />
           <View style={{ gap: spacing.sm }}>
             <Button
@@ -129,6 +113,7 @@ export default function PostJobScreen({ navigation }) {
               loading={busy}
             />
             {!!allowance && <Text style={styles.note}>{allowanceText(allowance)}</Text>}
+            <Text style={styles.note}>Applicants reach you through your JOBJOB inbox. Your email and phone stay private.</Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

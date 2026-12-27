@@ -13,11 +13,13 @@ if (!process.env.JWT_SECRET) {
 }
 
 const { pool } = require('./src/db');
+const { rateLimitKey } = require('./src/middleware/auth');
 
 const authRoutes = require('./src/routes/auth');
 const socialRoutes = require('./src/routes/social');
 const passwordRoutes = require('./src/routes/passwords');
 const messageRoutes = require('./src/routes/messages');
+const inviteRoutes = require('./src/routes/invites');
 const adsRoutes = require('./src/routes/ads');
 const adminRoutes = require('./src/routes/admin');
 const categoryRoutes = require('./src/routes/categories');
@@ -63,7 +65,13 @@ const resetLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many attempts. Try again in a few minutes.' },
 });
-const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 240, standardHeaders: true, legacyHeaders: false });
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 240,
+  keyGenerator: rateLimitKey,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 app.use('/api', apiLimiter);
 app.use('/api/auth/login', authLimiter);
@@ -86,6 +94,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/auth', socialRoutes); // google / apple sign-in
 app.use('/api/auth', passwordRoutes);
 app.use('/api/messages', messageRoutes);
+app.use('/api/invites', inviteRoutes);
 app.use('/api/ads', adsRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/categories', categoryRoutes);

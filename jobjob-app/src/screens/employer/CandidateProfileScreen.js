@@ -2,8 +2,9 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Linking } from 'react-native';
 import api, { apiError } from '../../api/client';
 import useRemoteList from '../../hooks/useRemoteList';
-import { Avatar, Button, Card, ChoiceChips, Empty, Loading, Meta, Section, Skills } from '../../components/UI';
+import { Avatar, Banner, Button, Card, ChoiceChips, Empty, Loading, Meta, Section, Skills } from '../../components/UI';
 import { ScreenBackground } from '../../components/Brand';
+import InviteButton from '../../components/InviteButton';
 import exportCVPdf from '../../utils/exportCVPdf';
 import { useBadges } from '../../session/BadgesContext';
 import { STATUSES, toCandidate } from '../../utils/candidate';
@@ -23,13 +24,18 @@ export default function CandidateProfileScreen({ route, navigation }) {
   const kind = applicationId ? 'applicant' : 'candidate';
   const id = applicationId || candidateId;
 
-  // Normally handed over by the list. Fetched only after a browser refresh.
+  // The list hands its row over, so the CV shows at once. A candidate from
+  // search is still fetched, to learn which roles they can be invited to.
   const fetchCandidate = useCallback(async () => {
+    if (!applicationId) {
+      const { data: row } = await api.get(`/employer/candidates/${candidateId}`);
+      return { ...toCandidate(row), roles: row.roles };
+    }
     const known = recall(kind, id);
     if (known) return known;
-    const { data } = await api.get(applicationId ? '/employer/submit-box' : '/employer/candidates');
-    return data.map(toCandidate).find((c) => (applicationId ? c.applicationId : c.candidateId) === id) || null;
-  }, [kind, id, applicationId]);
+    const { data: box } = await api.get('/employer/submit-box');
+    return box.map(toCandidate).find((row) => row.applicationId === applicationId) || null;
+  }, [kind, id, applicationId, candidateId]);
   const { data, loading, error, reload } = useRemoteList(fetchCandidate, {
     errorText: 'Could not load this candidate.',
   });
@@ -88,6 +94,7 @@ export default function CandidateProfileScreen({ route, navigation }) {
   return (
     <ScreenBackground>
       <ScrollView contentContainerStyle={layout.content}>
+        <Banner text={error} tone="danger" />
         <Card style={{ gap: spacing.md }}>
           <View style={styles.head}>
             <Avatar name={c.name} size={56} />
@@ -107,24 +114,28 @@ export default function CandidateProfileScreen({ route, navigation }) {
               onPress={() => navigation.navigate('Chat', { applicationId })}
             />
           )}
-          <View style={styles.row}>
-            <Button
-              title="Email"
-              icon="mail-outline"
-              variant="ghost"
-              onPress={() => Linking.openURL(`mailto:${c.email}`)}
-              style={{ flex: 1 }}
-            />
-            {!!c.phone && (
+          {applicationId ? (
+            <View style={styles.row}>
               <Button
-                title="Call"
-                icon="call-outline"
+                title="Email"
+                icon="mail-outline"
                 variant="ghost"
-                onPress={() => Linking.openURL(`tel:${c.phone}`)}
-                style={{ flex: 1 }}
+                onPress={() => Linking.openURL(`mailto:${c.email}`)}
+                style={styles.small}
               />
-            )}
-          </View>
+              {!!c.phone && (
+                <Button
+                  title="Call"
+                  icon="call-outline"
+                  variant="ghost"
+                  onPress={() => Linking.openURL(`tel:${c.phone}`)}
+                  style={styles.small}
+                />
+              )}
+            </View>
+          ) : (
+            <InviteButton candidate={c} onInvited={reload} onPostRole={() => navigation.navigate('PostJob')} />
+          )}
         </Card>
 
         {!!applicationId && (
@@ -189,6 +200,7 @@ function Entry({ title, place, entry }) {
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', gap: spacing.md },
   row: { flexDirection: 'row', gap: spacing.sm },
+  small: { flex: 1, minHeight: 44 },
   name: { fontSize: 21, fontWeight: '800', color: colors.textStrong },
   body: { fontSize: 15, color: colors.text, lineHeight: 23 },
   note: { fontSize: 13, color: colors.muted },

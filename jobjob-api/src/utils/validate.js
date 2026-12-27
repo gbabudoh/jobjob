@@ -31,7 +31,11 @@ function check(rules) {
   return { errors, values };
 }
 
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
+
 /** Wraps an async route so rejected promises hit the error handler. */
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-module.exports = { isEmail, str, check, asyncRoute };
+module.exports = { isEmail, isUuid, str, check, asyncRoute };

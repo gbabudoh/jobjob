@@ -51,7 +51,13 @@ const authenticate = (roles = []) => async (req, res, next) => {
 /** Admin back office: a signed-in, active user whose role is 'admin'. */
 const requireAdmin = authenticate(['admin']);
 
-/** For public routes that show more to signed-in users. */
-const isSignedIn = (req) => Boolean(decode(req));
+/**
+ * Who to count a request against. People sharing an office or mobile network
+ * share an IP address, so a signed-in user gets an allowance of their own.
+ */
+const rateLimitKey = (req) => {
+  const payload = decode(req);
+  return payload ? `user:${payload.id}` : req.ip;
+};
 
-module.exports = { authenticate, requireAdmin, isSignedIn };
+module.exports = { authenticate, requireAdmin, rateLimitKey };

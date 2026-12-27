@@ -1,17 +1,10 @@
 const express = require('express');
 const { query } = require('../db');
-const { authenticate, isSignedIn } = require('../middleware/auth');
+const { authenticate } = require('../middleware/auth');
 const { check, asyncRoute } = require('../utils/validate');
 const { LISTING_DAYS, liveClause, listedAt, freshExpiry } = require('../utils/listing');
 
 const router = express.Router();
-
-/** Browsing is public, but an employer's email and phone are not. */
-const forViewer = (req, job) => {
-  if (isSignedIn(req)) return job;
-  const { contact_email, contact_phone, ...rest } = job;
-  return rest;
-};
 
 // GET /api/jobs?category_id=&search=&limit=&offset=
 router.get(
@@ -37,7 +30,7 @@ router.get(
 
     const { rows } = await query(
       `SELECT j.id, j.title, j.description, j.location, j.salary_range,
-              j.contact_email, j.contact_phone, j.status, j.created_at,
+              j.status, j.created_at,
               j.expires_at, ${listedAt('j')} AS listed_at,
               j.category_id, c.name AS category_name,
               u.company_name, u.full_name AS employer_name
@@ -49,7 +42,7 @@ router.get(
         LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
     );
-    res.json(rows.map((job) => forViewer(req, job)));
+    res.json(rows);
   })
 );
 
@@ -66,7 +59,9 @@ router.get(
       [req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Role not found.' });
-    res.json(forViewer(req, rows[0]));
+    // Candidates reach an employer by applying, then messaging.
+    const { contact_email, contact_phone, ...job } = rows[0];
+    res.json(job);
   })
 );
 

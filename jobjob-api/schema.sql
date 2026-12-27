@@ -253,3 +253,23 @@ CREATE TABLE IF NOT EXISTS password_resets (
     expires_at   TIMESTAMPTZ,
     attempts     INT NOT NULL DEFAULT 0
 );
+
+-- ============================================================
+-- CANDIDATE PRIVACY AND INVITES
+-- Employers can only find a CV its owner has opted in, and never see
+-- contact details there. They invite; details are shared on applying.
+-- ============================================================
+ALTER TABLE cvs ADD COLUMN IF NOT EXISTS is_searchable BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- One invite per role and candidate, ever, so a "not interested" sticks.
+CREATE TABLE IF NOT EXISTS invites (
+    id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    job_id       UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    candidate_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    seen_at      TIMESTAMPTZ,
+    dismissed_at TIMESTAMPTZ,
+    UNIQUE (job_id, candidate_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_invites_candidate ON invites (candidate_id);

@@ -2,7 +2,7 @@ const express = require('express');
 const Stripe = require('stripe');
 const { query } = require('../db');
 const { authenticate } = require('../middleware/auth');
-const { asyncRoute } = require('../utils/validate');
+const { asyncRoute, isUuid } = require('../utils/validate');
 const { capStatus, LISTING_PRICE_GBP } = require('./jobs');
 const { LISTING_DAYS, liveClause, freshExpiry } = require('../utils/listing');
 
@@ -14,14 +14,15 @@ const getStripe = () => {
 const router = express.Router();
 router.use(authenticate(['employer']));
 
-// GET /api/employer/candidates — search candidate CVs by keyword/skills/location
+// GET /api/employer/candidates — search CVs whose owners opted in.
+// Contact details are left out: candidates share those by applying.
 router.get(
   '/candidates',
   asyncRoute(async (req, res) => {
     const q = (req.query.search || '').trim();
     const location = (req.query.location || '').trim();
     const params = [];
-    const where = ["u.role = 'candidate'", "u.status = 'active'"];
+    const where = ["u.role = 'candidate'", "u.status = 'active'", 'c.is_searchable'];
 
     if (q) {
       params.push(`%${q}%`);
@@ -37,8 +38,8 @@ router.get(
     }
 
     const { rows } = await query(
-      `SELECT u.id, u.full_name, u.email,
-              c.location, c.phone, c.summary, c.experience, c.education, c.skills, c.updated_at
+      `SELECT u.id, u.full_name,
+              c.location, c.summary, c.experience, c.education, c.skills, c.updated_at
          FROM users u
          INNER JOIN cvs c ON c.candidate_id = u.id
         WHERE ${where.join(' AND ')}
@@ -47,6 +48,65 @@ router.get(
       params
     );
     res.json(rows);
+  })
+);
+
+const findCandidate = async (id) => {
+  if (!isUuid(id)) return null;
+  const { rows } = await query(
+    `SELECT u.id, u.full_name, c.location, c.summary, c.experience, c.education, c.skills
+       FROM users u JOIN cvs c ON c.candidate_id = u.id
+      WHERE u.id = $1 AND u.role = 'candidate' AND u.status = 'active' AND c.is_searchable`,
+    [id]
+  );
+  return rows[0] || null;
+};
+
+// GET /api/employer/candidates/:id — one CV, plus the live roles to invite them to
+router.get(
+  '/candidates/:id',
+  asyncRoute(async (req, res) => {
+    const candidate = await findCandidate(req.params.id);
+    if (!candidate) return res.status(404).json({ error: 'This candidate is no longer available.' });
+
+    const { rows: roles } = await query(
+      `SELECT j.id, j.title, j.location,
+              CASE WHEN EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id AND a.candidate_id = $2) THEN 'applied'
+                   WHEN EXISTS (SELECT 1 FROM invites i WHERE i.job_id = j.id AND i.candidate_id = $2) THEN 'invited'
+              END AS state
+         FROM jobs j
+        WHERE j.employer_id = $1 AND ${liveClause('j')}
+        ORDER BY j.created_at DESC`,
+      [req.user.id, candidate.id]
+    );
+    res.json({ ...candidate, roles });
+  })
+);
+
+// POST /api/employer/candidates/:id/invites — { job_id }
+router.post(
+  '/candidates/:id/invites',
+  asyncRoute(async (req, res) => {
+    const candidate = await findCandidate(req.params.id);
+    if (!candidate) return res.status(404).json({ error: 'This candidate is no longer available.' });
+
+    const jobId = req.body.job_id;
+    const job = isUuid(jobId)
+      ? await query(
+          `SELECT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id AND a.candidate_id = $3) AS applied
+             FROM jobs j WHERE j.id = $1 AND j.employer_id = $2 AND ${liveClause('j')}`,
+          [jobId, req.user.id, candidate.id]
+        )
+      : { rows: [] };
+    if (!job.rows[0]) return res.status(404).json({ error: 'Choose one of your live roles.' });
+    if (job.rows[0].applied) return res.status(409).json({ error: 'They have already applied for that role.' });
+
+    const { rowCount } = await query(
+      'INSERT INTO invites (job_id, candidate_id) VALUES ($1, $2) ON CONFLICT (job_id, candidate_id) DO NOTHING',
+      [jobId, candidate.id]
+    );
+    if (!rowCount) return res.status(409).json({ error: 'You have already invited them to that role.' });
+    res.status(201).json({ success: true });
   })
 );
 

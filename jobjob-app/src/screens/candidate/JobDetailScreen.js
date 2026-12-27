@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Linking } from 'react-native';
+import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api, { apiError } from '../../api/client';
 import useRemoteList from '../../hooks/useRemoteList';
@@ -100,27 +100,6 @@ export default function JobDetailScreen({ route, navigation }) {
         <Section title="About the role">
           <Text style={styles.body}>{job.description}</Text>
         </Section>
-
-        <Section title="Contact the employer">
-          <View style={styles.contact}>
-            <Button
-              title="Email"
-              icon="mail-outline"
-              variant="ghost"
-              style={{ flex: 1 }}
-              onPress={() => Linking.openURL(`mailto:${job.contact_email}`)}
-            />
-            {!!job.contact_phone && (
-              <Button
-                title="Call"
-                icon="call-outline"
-                variant="ghost"
-                style={{ flex: 1 }}
-                onPress={() => Linking.openURL(`tel:${job.contact_phone}`)}
-              />
-            )}
-          </View>
-        </Section>
       </ScrollView>
 
       <View style={[styles.bar, { paddingBottom: bottom + 12 }]}>
@@ -142,7 +121,7 @@ export default function JobDetailScreen({ route, navigation }) {
           ) : (
             <>
               <Button title="Apply with my CV" onPress={apply} loading={applying} disabled={loading} />
-              <Text style={styles.note}>The employer will see your CV and contact details.</Text>
+              <Text style={styles.note}>The employer will see your CV and contact details. You can message them once you apply.</Text>
             </>
           )}
         </View>
@@ -156,7 +135,6 @@ const styles = StyleSheet.create({
   company: { color: colors.dim, fontSize: 16, marginTop: 2 },
   salary: { color: colors.success, fontSize: 18, fontWeight: '700' },
   body: { fontSize: 15.5, color: colors.text, lineHeight: 24 },
-  contact: { flexDirection: 'row', gap: spacing.sm },
   bar: {
     backgroundColor: colors.surface,
     borderTopWidth: 1,

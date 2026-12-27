@@ -55,7 +55,15 @@ export default function CandidateSearchScreen({ navigation }) {
           loading ? (
             <Loading />
           ) : error ? null : (
-            <Empty icon="search-outline" title="No candidates found" body="Try another skill, job title or town." />
+            <Empty
+              icon="search-outline"
+              title="No candidates found"
+              body={
+                term || town
+                  ? 'Try another skill, job title or town.'
+                  : 'Candidates appear here once they choose to let employers find their CV.'
+              }
+            />
           )
         }
         contentContainerStyle={layout.content}

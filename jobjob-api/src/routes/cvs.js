@@ -22,15 +22,15 @@ router.post(
   '/',
   authenticate(['candidate']),
   asyncRoute(async (req, res) => {
-    const { phone, location, summary, experience, education, skills } = req.body;
+    const { phone, location, summary, experience, education, skills, is_searchable } = req.body;
 
     if (!location || String(location).trim().length === 0) {
       return res.status(400).json({ error: 'Location is required on your CV.' });
     }
 
     const { rows } = await query(
-      `INSERT INTO cvs (candidate_id, phone, location, summary, experience, education, skills, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+      `INSERT INTO cvs (candidate_id, phone, location, summary, experience, education, skills, is_searchable, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, FALSE), NOW())
        ON CONFLICT (candidate_id) DO UPDATE SET
          phone      = EXCLUDED.phone,
          location   = EXCLUDED.location,
@@ -38,6 +38,7 @@ router.post(
          experience = EXCLUDED.experience,
          education  = EXCLUDED.education,
          skills     = EXCLUDED.skills,
+         is_searchable = COALESCE($8, cvs.is_searchable),
          updated_at = NOW()
        RETURNING *`,
       [
@@ -48,6 +49,8 @@ router.post(
         JSON.stringify(asArray(experience)),
         JSON.stringify(asArray(education)),
         asArray(skills).map((s) => String(s).trim()).filter(Boolean),
+        // Left out means unchanged, so an older app cannot switch it on or off.
+        typeof is_searchable === 'boolean' ? is_searchable : null,
       ]
     );
     res.json(rows[0]);

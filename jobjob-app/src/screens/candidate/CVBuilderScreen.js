@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Switch, KeyboardAvoidingView, Platform } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import api, { apiError } from '../../api/client';
 import useDiscardGuard from '../../hooks/useDiscardGuard';
@@ -21,6 +21,7 @@ const BLANK = {
   experience: [blankExperience()],
   education: [blankEducation()],
   skillsText: '',
+  searchable: false,
 };
 
 /**
@@ -69,6 +70,7 @@ export default function CVBuilderScreen({ navigation, route }) {
             experience: experience.length ? experience : [blankExperience()],
             education: education.length ? education : [blankEducation()],
             skillsText: asArray(data.skills).join(', '),
+            searchable: Boolean(data.is_searchable),
           };
           setCv(next);
           setBaseline(next);
@@ -106,6 +108,7 @@ export default function CVBuilderScreen({ navigation, route }) {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),
+    is_searchable: cv.searchable,
   });
 
   async function save() {
@@ -229,6 +232,25 @@ export default function CVBuilderScreen({ navigation, route }) {
             />
           </Section>
 
+          <Section title="Who can see your CV">
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>Let employers find my CV</Text>
+              <Switch
+                value={cv.searchable}
+                onValueChange={setField('searchable')}
+                accessibilityLabel="Let employers find my CV"
+                trackColor={{ false: colors.line, true: colors.accent }}
+                thumbColor={colors.surface}
+                {...(Platform.OS === 'web' && { activeThumbColor: colors.surface })}
+              />
+            </View>
+            <Text style={styles.none}>
+              {cv.searchable
+                ? 'Any employer on JOBJOB can find your name and CV and invite you to apply. Your email and phone stay hidden until you apply to them.'
+                : 'Only employers you apply to can see your CV.'}
+            </Text>
+          </Section>
+
           <Banner text={error} tone="danger" />
           {saved && !dirty && <Banner text="CV saved. You can apply to any role with it." tone="success" />}
           <Button title={inStack ? 'Save and go back to the role' : 'Save CV'} onPress={save} loading={saving} />
@@ -253,7 +275,9 @@ function Entry({ title, onRemove, children }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  none: { fontSize: 14, color: colors.muted },
+  none: { fontSize: 14, lineHeight: 20, color: colors.muted },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  switchLabel: { flex: 1, fontSize: 15.5, fontWeight: '600', color: colors.text },
   entry: { backgroundColor: colors.raised, borderRadius: radius.md, padding: 12, paddingTop: 2, gap: 12 },
   entryHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: -8 },
   entryTitle: { fontSize: 14.5, fontWeight: '700', color: colors.dim },

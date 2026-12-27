@@ -1,5 +1,5 @@
 /**
- * Inbox, password reset codes and hidden contact details.
+ * Inbox, password reset codes, invites and who can see contact details.
  * Usage: BASE=http://localhost:4000 ADMIN_EMAIL=... ADMIN_PASSWORD=... node test-inbox.js
  * Registers throwaway accounts and deletes them at the end. Without the admin
  * variables the reset-code checks are skipped. Resets are limited to 10 calls
@@ -52,9 +52,43 @@ const call = async (method, path, token, body) => {
     for (const [where, get] of [['list', listed], ['detail', async (t) => (await call('GET', `/jobs/${job.id}`, t)).body]]) {
       const anon = await get(null);
       ok(`${where}: hidden when signed out`, anon.title && !('contact_email' in anon) && !('contact_phone' in anon), anon);
-      ok(`${where}: hidden from a bad token`, !('contact_email' in (await get('nonsense'))));
-      ok(`${where}: shown when signed in`, (await get(cand.token)).contact_email === boss.email);
+      const signedIn = await get(cand.token);
+      ok(`${where}: hidden from candidates`, signedIn.title && !('contact_email' in signedIn) && !('contact_phone' in signedIn), signedIn);
     }
+
+    console.log('\nFinding candidates and invites');
+    const find = async () => (await call('GET', `/employer/candidates?search=other`, boss.token)).body.filter((c) => c.full_name === 'other');
+    const saveCv = (extra) => call('POST', '/cv', other.token, { location: 'York', phone: '07700 900111', summary: 'Baker', ...extra });
+    const me = (await call('GET', '/auth/me', other.token)).body.user.id;
+    const invite = (t, id, job_id) => call('POST', `/employer/candidates/${id}/invites`, t, { job_id });
+    await saveCv();
+    ok('a new CV is private', (await find()).length === 0);
+    ok('a private CV cannot be opened', (await call('GET', `/employer/candidates/${me}`, boss.token)).status === 404);
+    ok('a private CV cannot be invited', (await invite(boss.token, me, job.id)).status === 404);
+    await saveCv({ is_searchable: true });
+    await saveCv();
+    const found = (await find())[0];
+    ok('opting in makes it findable, and later saves keep it', Boolean(found));
+    const opened = (await call('GET', `/employer/candidates/${me}`, boss.token)).body;
+    ok('search shows no contact details', ![found, opened].some((c) => JSON.stringify(c).match(/900111|test\.local/)), opened);
+    ok('own live role offered', opened.roles?.length === 1 && opened.roles[0].state === null, opened);
+    ok("another employer's role refused", (await invite(rival.token, me, job.id)).status === 404);
+    ok('invite sent', (await invite(boss.token, me, job.id)).status === 201);
+    ok('second invite refused', (await invite(boss.token, me, job.id)).status === 409);
+    const invBadge = async () => (await call('GET', '/messages/badges', other.token)).body.unread;
+    ok('candidate is told', (await invBadge()) === 1);
+    const invites = (await call('GET', '/invites', other.token)).body;
+    ok('invite names the role', invites.length === 1 && invites[0].job_id === job.id && invites[0].company_name === 'boss Ltd', invites);
+    ok('seeing it clears the number', (await invBadge()) === 0);
+    ok('invites are private', (await call('GET', '/invites', cand.token)).body.length === 0);
+    ok('others cannot dismiss it', (await call('POST', `/invites/${invites[0].id}/dismiss`, cand.token)).status === 404);
+    ok('not interested', (await call('POST', `/invites/${invites[0].id}/dismiss`, other.token)).status === 200);
+    ok('dismissed invite is gone', (await call('GET', '/invites', other.token)).body.length === 0);
+    ok('and cannot be sent again', (await invite(boss.token, me, job.id)).status === 409);
+    ok('someone who applied is refused', (await call('POST', '/cv', cand.token, { location: 'Leeds', is_searchable: true })).status === 200 &&
+      (await invite(boss.token, (await call('GET', '/auth/me', cand.token)).body.user.id, job.id)).status === 409);
+    await saveCv({ is_searchable: false });
+    ok('opting out hides it again', (await find()).length === 0);
 
     console.log('\nInbox');
     ok('sign-in required', (await call('GET', '/messages')).status === 401);

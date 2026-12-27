@@ -1,12 +1,12 @@
 const express = require('express');
 const { query } = require('../db');
 const { authenticate } = require('../middleware/auth');
-const { asyncRoute } = require('../utils/validate');
+const { asyncRoute, isUuid } = require('../utils/validate');
+const { openInvites } = require('../utils/invites');
 
 const router = express.Router();
 router.use(authenticate(['candidate', 'employer']));
 
-const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const MAX_LENGTH = 4000;
 
 /**
@@ -25,7 +25,7 @@ const THREAD_COLS = `
   CASE WHEN a.candidate_id = $1 THEN COALESCE(eu.company_name, eu.full_name) ELSE cu.full_name END AS with_name`;
 
 async function findThread(userId, applicationId) {
-  if (!UUID_RE.test(applicationId)) return null;
+  if (!isUuid(applicationId)) return null;
   const { rows } = await query(`SELECT ${THREAD_COLS} ${THREADS} AND a.id = $2`, [userId, applicationId]);
   return rows[0] || null;
 }
@@ -50,7 +50,8 @@ router.get(
   })
 );
 
-// GET /api/messages/badges — the numbers shown on the app's tabs
+// GET /api/messages/badges — the numbers shown on the app's tabs.
+// Invites sit in the candidate's inbox, so unseen ones count as unread.
 router.get(
   '/badges',
   asyncRoute(async (req, res) => {
@@ -61,7 +62,8 @@ router.get(
             JOIN applications a ON a.id = m.application_id
             JOIN jobs j ON j.id = a.job_id
            WHERE (a.candidate_id = $1 OR j.employer_id = $1)
-             AND m.sender_id <> $1 AND m.read_at IS NULL) AS unread,
+             AND m.sender_id <> $1 AND m.read_at IS NULL)
+         + (SELECT COUNT(*)::int ${openInvites('$1')} AND i.seen_at IS NULL) AS unread,
          (SELECT COUNT(*)::int
             FROM applications a JOIN jobs j ON j.id = a.job_id
            WHERE j.employer_id = $1 AND a.status = 'pending') AS new_applicants`,

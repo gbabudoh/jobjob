@@ -177,7 +177,7 @@ Further admins can be added from the console itself. Verify it with
 ## Inbox and password resets
 
 Both run on this API and database; no email service is involved. **Run `npm run migrate`
-before deploying them**, which adds the `messages` and `password_resets` tables.
+before deploying them**, which adds the `messages`, `password_resets` and `invites` tables and `cvs.is_searchable`.
 
 - **Inbox:** each application is one conversation. The app checks for new messages every
   5 seconds in an open chat and every 30 seconds elsewhere.
@@ -188,7 +188,10 @@ before deploying them**, which adds the `messages` and `password_resets` tables.
 
 ## API reference
 
-Employer email and phone are left out of `/api/jobs` unless the request is signed in.
+**Who sees contact details:** `/api/jobs` never returns an employer's email or phone; candidates
+apply, then message. Candidate search only covers CVs whose owner switched on *Let employers find
+my CV* (`cvs.is_searchable`, off by default) and never returns their email or phone. An employer
+sees those once the candidate applies to them.
 
 
 | Method | Endpoint | Who | Purpose |
@@ -214,6 +217,11 @@ Employer email and phone are left out of `/api/jobs` unless the request is signe
 | GET / POST | `/api/messages/:applicationId` | the two people in it | Read (marks as read) / send |
 | POST | `/api/auth/forgot-password` | public | Ask an admin for a reset code |
 | POST | `/api/auth/reset-password` | public | Set a new password with that code |
+| GET | `/api/employer/candidates` | employer | Search CVs whose owners opted in |
+| GET | `/api/employer/candidates/:id` | employer | One CV, plus own live roles to invite them to |
+| POST | `/api/employer/candidates/:id/invites` | employer | Invite to a role, once per role |
+| GET | `/api/invites` | candidate | Open invites (marks as seen) |
+| POST | `/api/invites/:id/dismiss` | candidate | Not interested |
 | GET | `/api/employer/submit-box` | employer | Applicants with full CVs |
 | PATCH | `/api/employer/applications/:id/status` | employer | pending/reviewed/shortlisted/rejected |
 | GET | `/api/ads/active?audience=` | public | Live banners (counts an impression) |
