@@ -1,10 +1,17 @@
 const express = require('express');
 const { query } = require('../db');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, isSignedIn } = require('../middleware/auth');
 const { check, asyncRoute } = require('../utils/validate');
 const { LISTING_DAYS, liveClause, listedAt, freshExpiry } = require('../utils/listing');
 
 const router = express.Router();
+
+/** Browsing is public, but an employer's email and phone are not. */
+const forViewer = (req, job) => {
+  if (isSignedIn(req)) return job;
+  const { contact_email, contact_phone, ...rest } = job;
+  return rest;
+};
 
 // GET /api/jobs?category_id=&search=&limit=&offset=
 router.get(
@@ -42,7 +49,7 @@ router.get(
         LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
     );
-    res.json(rows);
+    res.json(rows.map((job) => forViewer(req, job)));
   })
 );
 
@@ -59,7 +66,7 @@ router.get(
       [req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Role not found.' });
-    res.json(rows[0]);
+    res.json(forViewer(req, rows[0]));
   })
 );
 

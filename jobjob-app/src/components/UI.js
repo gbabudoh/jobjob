@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,241 +7,363 @@ import {
   ActivityIndicator,
   StyleSheet,
   ScrollView,
+  Platform,
 } from 'react-native';
-import { colors, radius, shadow, spacing } from '../theme';
 import { Ionicons } from '@expo/vector-icons';
+import { colors, radius, shadow, spacing, TOUCH } from '../theme';
+import { initials } from '../utils/format';
 
-export function Field({ label, hint, style, ...props }) {
-  return (
-    <View style={[{ marginBottom: spacing.md }, style]}>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        placeholderTextColor={colors.muted}
-        style={[styles.input, props.multiline && styles.inputMulti]}
-        {...props}
-      />
-      {!!hint && <Text style={styles.hint}>{hint}</Text>}
-    </View>
-  );
-}
+const TONES = {
+  info: { bg: colors.accentSoft, fg: colors.accent },
+  neutral: { bg: colors.lineSoft, fg: colors.dim },
+  success: { bg: colors.successSoft, fg: colors.success },
+  warn: { bg: colors.warnSoft, fg: colors.warn },
+  danger: { bg: colors.dangerSoft, fg: colors.danger },
+};
 
-export function Button({ title, onPress, loading, variant = 'primary', disabled, style }) {
-  const isGhost = variant === 'ghost';
-  const isDanger = variant === 'danger';
+// ---------- actions ----------
+
+/** `primary` (yellow) is for a screen's single main action. */
+export function Button({ title, icon, onPress, loading, variant = 'primary', disabled, style }) {
+  const fg = { primary: colors.navy, ghost: colors.accent, danger: '#FFFFFF' }[variant];
+  const off = disabled || loading;
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled || loading}
+      disabled={off}
       accessibilityRole="button"
+      accessibilityState={{ disabled: Boolean(off), busy: Boolean(loading) }}
       style={({ pressed }) => [
         styles.btn,
-        isGhost && styles.btnGhost,
-        isDanger && styles.btnDanger,
-        (disabled || loading) && styles.btnOff,
-        pressed && { opacity: 0.85 },
+        variant === 'ghost' && styles.btnGhost,
+        variant === 'danger' && styles.btnDanger,
+        pressed && (variant === 'primary' ? styles.btnPressed : styles.dimmed),
+        off && styles.btnOff,
         style,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={isGhost ? colors.accent : '#FFFFFF'} />
+        <ActivityIndicator color={fg} />
       ) : (
-        <Text style={[styles.btnText, isGhost && styles.btnTextGhost]}>{title}</Text>
+        <>
+          {!!icon && <Ionicons name={icon} size={18} color={fg} />}
+          <Text style={[styles.btnText, { color: fg }]} numberOfLines={1}>
+            {title}
+          </Text>
+        </>
       )}
     </Pressable>
   );
 }
 
-export function Chips({
-  items,
-  selectedId,
-  onSelect,
-  keyField = 'id',
-  labelField = 'name',
-  allLabel = 'All',
-  getIcon,
-}) {
+export function IconButton({ icon, label, onPress, color = colors.dim, disabled, style }) {
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.chipRow}
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.iconBtn, (pressed || disabled) && styles.dimmed, style]}
     >
-      {!!allLabel && (
-        <Pressable
-          onPress={() => onSelect(null)}
-          style={[styles.chip, selectedId == null && styles.chipOn]}
-        >
-          <Ionicons
-            name="apps-outline"
-            size={14}
-            color={selectedId == null ? '#FFFFFF' : colors.dim}
-            style={{ marginRight: 5 }}
-          />
-          <Text style={[styles.chipText, selectedId == null && styles.chipTextOn]}>{allLabel}</Text>
-        </Pressable>
-      )}
-      {items.map((item) => {
-        const id = item[keyField];
-        const on = selectedId === id;
-        const iconName = getIcon ? getIcon(item[labelField]) : null;
-        return (
-          <Pressable
-            key={String(id)}
-            onPress={() => onSelect(on ? null : id)}
-            style={[styles.chip, on && styles.chipOn]}
-          >
-            {iconName && (
-              <Ionicons
-                name={iconName}
-                size={14}
-                color={on ? '#FFFFFF' : colors.dim}
-                style={{ marginRight: 5 }}
-              />
-            )}
-            <Text style={[styles.chipText, on && styles.chipTextOn]}>{item[labelField]}</Text>
-          </Pressable>
-        );
-      })}
+      <Ionicons name={icon} size={22} color={color} />
+    </Pressable>
+  );
+}
+
+/** Row of single-choice pills. `scroll` keeps them on one swipeable line. */
+export function ChoiceChips({ options, value, onChange, scroll = false }) {
+  const chips = options.map((o) => {
+    const on = o.id === value;
+    return (
+      <Pressable
+        key={o.id}
+        onPress={() => onChange(o.id)}
+        accessibilityRole="radio"
+        accessibilityState={{ checked: on }}
+        style={[styles.chip, on && styles.chipOn]}
+      >
+        <Text style={[styles.chipText, on && styles.chipTextOn]}>{o.label}</Text>
+      </Pressable>
+    );
+  });
+  if (!scroll) return <View style={styles.chipWrap}>{chips}</View>;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipLine}>
+      {chips}
     </ScrollView>
   );
 }
 
-export function Empty({ title, body, glyph = '◎', icon, action }) {
+// ---------- inputs ----------
+
+export function Field({ label, hint, style, secureTextEntry, multiline, ...props }) {
+  const [focused, setFocused] = useState(false);
+  const [hidden, setHidden] = useState(true);
   return (
-    <View style={styles.emptyWrap}>
-      <View style={styles.empty}>
-        <View style={styles.emptyMark}>
-          {icon ? (
-            <Ionicons name={icon} size={28} color={colors.accent} />
-          ) : (
-            <Text style={styles.emptyGlyph}>{glyph}</Text>
-          )}
-        </View>
-        <Text style={styles.emptyTitle}>{title}</Text>
-        {!!body && <Text style={styles.emptyBody}>{body}</Text>}
-        {!!action && <View style={styles.emptyAction}>{action}</View>}
+    <View style={style}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={[styles.inputWrap, focused && styles.inputFocused]}>
+        <TextInput
+          accessibilityLabel={label}
+          placeholderTextColor={colors.muted}
+          multiline={multiline}
+          secureTextEntry={secureTextEntry && hidden}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          style={[styles.input, multiline && styles.inputMulti]}
+          {...props}
+        />
+        {!!secureTextEntry && (
+          <IconButton
+            icon={hidden ? 'eye-outline' : 'eye-off-outline'}
+            label={hidden ? 'Show password' : 'Hide password'}
+            onPress={() => setHidden((h) => !h)}
+          />
+        )}
       </View>
+      {!!hint && <Text style={styles.hint}>{hint}</Text>}
     </View>
   );
 }
 
+export function SearchBox({ icon = 'search-outline', value, onChangeText, placeholder, style }) {
+  return (
+    <View style={[styles.inputWrap, styles.search, style]}>
+      <Ionicons name={icon} size={18} color={colors.muted} />
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        accessibilityLabel={placeholder}
+        placeholderTextColor={colors.muted}
+        style={[styles.input, { paddingHorizontal: spacing.xs }]}
+        returnKeyType="search"
+        autoCorrect={false}
+      />
+      {!!value && (
+        <IconButton icon="close-circle" label="Clear" color={colors.muted} onPress={() => onChangeText('')} />
+      )}
+    </View>
+  );
+}
+
+// ---------- surfaces ----------
+
+export function Card({ onPress, style, children, ...props }) {
+  if (!onPress) return <View style={[styles.card, style]}>{children}</View>;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.card, style, pressed && styles.cardPressed]}
+      {...props}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+/** A card with a heading and an optional link-style action beside it. */
+export function Section({ title, action, children, style }) {
+  return (
+    <Card style={[{ gap: spacing.md }, style]}>
+      <View style={styles.sectionHead}>
+        <Text style={styles.sectionTitle} accessibilityRole="header">
+          {title}
+        </Text>
+        {!!action && (
+          <Pressable onPress={action.onPress} hitSlop={12} accessibilityRole="button">
+            <Text style={styles.link}>{action.label}</Text>
+          </Pressable>
+        )}
+      </View>
+      {children}
+    </Card>
+  );
+}
+
+// ---------- small display pieces ----------
+
+export function Avatar({ name, size = 44 }) {
+  return (
+    <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}>
+      <Text style={[styles.avatarText, { fontSize: size * 0.34 }]}>{initials(name)}</Text>
+    </View>
+  );
+}
+
+export function Pill({ label, tone = 'neutral', icon }) {
+  const t = TONES[tone];
+  return (
+    <View style={[styles.pill, { backgroundColor: t.bg }]}>
+      {!!icon && <Ionicons name={icon} size={12} color={t.fg} />}
+      <Text style={[styles.pillText, { color: t.fg }]}>{label}</Text>
+    </View>
+  );
+}
+
+export function Meta({ icon, text }) {
+  if (!text) return null;
+  return (
+    <View style={styles.meta}>
+      <Ionicons name={icon} size={14} color={colors.muted} />
+      <Text style={styles.metaText}>{text}</Text>
+    </View>
+  );
+}
+
+export function Skills({ items, max = items.length }) {
+  if (!items.length) return null;
+  return (
+    <View style={styles.skills}>
+      {items.slice(0, max).map((s, i) => (
+        <Pill key={`${s}-${i}`} label={s} />
+      ))}
+      {items.length > max && <Text style={styles.metaText}>+{items.length - max}</Text>}
+    </View>
+  );
+}
+
+/** Line above a list: how many results, and optionally a way to reset them. */
+export function ListCount({ text, action }) {
+  return (
+    <View style={styles.sectionHead}>
+      <Text style={styles.metaText}>{text}</Text>
+      {!!action && (
+        <Pressable onPress={action.onPress} hitSlop={12} accessibilityRole="button">
+          <Text style={styles.link}>{action.label}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+// ---------- feedback ----------
+
 export function Banner({ text, tone = 'info' }) {
   if (!text) return null;
-  const tones = {
-    info: { bg: '#EFF6FF', fg: colors.accent },
-    error: { bg: '#FEF2F2', fg: colors.danger },
-    success: { bg: '#ECFDF5', fg: colors.success },
-  };
-  const t = tones[tone] || tones.info;
+  const t = TONES[tone];
   return (
-    <View style={[styles.notice, { backgroundColor: t.bg }]}>
-      <Text style={{ color: t.fg, fontSize: 13, fontWeight: '600' }}>{text}</Text>
+    <View
+      style={[styles.notice, { backgroundColor: t.bg }]}
+      accessibilityRole={tone === 'danger' ? 'alert' : undefined}
+    >
+      <Text style={{ color: t.fg, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{text}</Text>
     </View>
+  );
+}
+
+export function Loading({ text }) {
+  return (
+    <View style={styles.loading}>
+      <ActivityIndicator color={colors.navy} />
+      {!!text && <Text style={styles.metaText}>{text}</Text>}
+    </View>
+  );
+}
+
+export function Empty({ title, body, icon, action }) {
+  return (
+    <Card style={styles.empty}>
+      <Ionicons name={icon} size={32} color={colors.muted} />
+      <Text style={styles.emptyTitle}>{title}</Text>
+      {!!body && <Text style={styles.emptyBody}>{body}</Text>}
+      {!!action && <View style={styles.emptyAction}>{action}</View>}
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  label: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.muted,
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    marginBottom: 5,
-  },
-  input: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: colors.text,
-    ...shadow,
-  },
-  inputMulti: { minHeight: 96, textAlignVertical: 'top', paddingTop: spacing.sm },
-  hint: { color: colors.muted, fontSize: 11, marginTop: 4 },
+  dimmed: { opacity: 0.6 },
   btn: {
-    backgroundColor: colors.accent,
-    borderRadius: radius.sm,
-    paddingVertical: 14,
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: colors.brand,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 48,
-    shadowColor: colors.accent,
-    shadowOpacity: 0.26,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
+    minHeight: 50,
   },
-  btnGhost: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    shadowOpacity: 0,
-    elevation: 0,
-  },
+  btnPressed: { backgroundColor: colors.brandPressed },
+  btnGhost: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
   btnDanger: { backgroundColor: colors.danger },
-  btnOff: { opacity: 0.6 },
-  btnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
-  btnTextGhost: { color: colors.accent },
-  chipRow: {
-    paddingLeft: spacing.md,
-    paddingRight: spacing.lg,
-    gap: spacing.xs,
-    paddingVertical: spacing.sm,
-    alignItems: 'center',
-  },
+  btnOff: { opacity: 0.55 },
+  btnText: { fontWeight: '700', fontSize: 15.5, flexShrink: 1 },
+  iconBtn: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
+
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chipLine: { gap: 8 },
   chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
-    ...shadow,
   },
   chipOn: { backgroundColor: colors.navy, borderColor: colors.navy },
-  chipText: { fontSize: 13, color: colors.muted, fontWeight: '600' },
-  chipTextOn: { color: '#FFFFFF' },
-  emptyWrap: { paddingHorizontal: spacing.md, paddingTop: spacing.sm },
-  empty: {
-    paddingVertical: spacing.xl,
-    paddingHorizontal: spacing.lg,
+  chipText: { fontSize: 13.5, color: colors.dim, fontWeight: '600' },
+  chipTextOn: { color: colors.onNavy },
+
+  label: { fontSize: 13.5, fontWeight: '600', color: colors.dim, marginBottom: 6 },
+  inputWrap: {
+    flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    minHeight: 48,
+  },
+  inputFocused: { borderColor: colors.accent },
+  search: { paddingLeft: 14 },
+  input: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: colors.text,
+    ...Platform.select({ web: { outlineStyle: 'none' }, default: {} }),
+  },
+  inputMulti: { minHeight: 104, textAlignVertical: 'top' },
+  hint: { color: colors.muted, fontSize: 13, marginTop: 6 },
+
+  card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.line,
+    padding: spacing.md,
     ...shadow,
   },
-  emptyMark: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: '#EEF4FF',
+  cardPressed: { backgroundColor: colors.raised },
+  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
+  sectionTitle: { fontSize: 17, fontWeight: '700', color: colors.textStrong, flexShrink: 1 },
+  link: { color: colors.accent, fontSize: 14, fontWeight: '700' },
+
+  avatar: { backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: colors.onNavy, fontWeight: '700' },
+  pill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.sm,
+    alignSelf: 'flex-start',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
   },
-  emptyGlyph: { fontSize: 20, color: colors.accent, lineHeight: 24 },
-  emptyTitle: { fontSize: 15.5, fontWeight: '700', color: colors.text, textAlign: 'center' },
-  emptyBody: {
-    fontSize: 13,
-    color: colors.muted,
-    marginTop: 6,
-    textAlign: 'center',
-    lineHeight: 19,
-    maxWidth: 320,
-  },
-  emptyAction: { marginTop: spacing.md, alignSelf: 'stretch', maxWidth: 260, width: '100%' },
-  notice: {
-    marginHorizontal: spacing.md,
-    marginTop: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radius.sm,
-  },
+  pillText: { fontSize: 12.5, fontWeight: '600' },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
+  metaText: { color: colors.muted, fontSize: 13.5, flexShrink: 1 },
+  skills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+
+  notice: { padding: 12, borderRadius: radius.md },
+  loading: { paddingVertical: 56, alignItems: 'center', gap: spacing.sm },
+  empty: { alignItems: 'center', paddingVertical: spacing.xl, gap: 8 },
+  emptyTitle: { fontSize: 17, fontWeight: '700', color: colors.textStrong, textAlign: 'center' },
+  emptyBody: { fontSize: 14, color: colors.muted, textAlign: 'center', lineHeight: 21, maxWidth: 320 },
+  emptyAction: { marginTop: spacing.sm, width: '100%', maxWidth: 260 },
 });

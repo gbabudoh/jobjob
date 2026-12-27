@@ -224,6 +224,7 @@
     '/candidates':   { title: 'Candidates',   sub: 'Everyone looking for work',               render: function () { viewUsers('candidate'); } },
     '/employers':    { title: 'Employers',    sub: 'Everyone hiring, and their listing caps', render: function () { viewUsers('employer'); } },
     '/admins':       { title: 'Admins',       sub: 'Staff with access to this console',       render: function () { viewUsers('admin'); } },
+    '/resets':       { title: 'Password resets', sub: 'People who cannot sign in',              render: viewResets },
     '/jobs':         { title: 'Job listings', sub: 'Moderate everything posted',              render: viewJobs },
     '/applications': { title: 'Applications', sub: 'Who applied to what',                     render: viewApplications },
     '/sponsorships': { title: 'Sponsorships', sub: 'Paid banner campaigns and performance',   render: viewSponsorships },
@@ -260,9 +261,11 @@
      DASHBOARD
      =========================================================== */
   function viewDashboard() {
+    // Held on to, so a slow reply cannot overwrite a page opened since.
+    var page = $('pageBody');
     var ph = '<div class="kpi"><div class="skeleton" style="width:50%"></div>' +
       '<div class="skeleton" style="width:35%;height:24px;margin-top:10px"></div></div>';
-    $('pageBody').innerHTML = '<div class="kpis">' + ph + ph + ph + ph + ph + ph + '</div>';
+    page.innerHTML = '<div class="kpis">' + ph + ph + ph + ph + ph + ph + '</div>';
 
     api('/overview').then(function (d) {
       var t = d.totals;
@@ -332,9 +335,9 @@
 
       html += '</div>';
 
-      $('pageBody').innerHTML = html;
+      page.innerHTML = html;
     }).catch(function (err) {
-      $('pageBody').innerHTML = '<div class="alert error">' + esc(err.message) + '</div>';
+      page.innerHTML = '<div class="alert error">' + esc(err.message) + '</div>';
     });
   }
 
@@ -916,6 +919,72 @@
   }
 
   /* ===========================================================
+     PASSWORD RESETS
+     =========================================================== */
+  function countResets(rows) {
+    var waiting = rows.filter(function (r) { return r.state === 'waiting'; }).length;
+    $('cntResets').textContent = waiting ? num(waiting) : '';
+  }
+
+  function viewResets() {
+    var badge = {
+      waiting: '<span class="badge warn">Needs a code</span>',
+      sent: '<span class="badge ok">Code issued</span>',
+      expired: '<span class="badge off">Code expired</span>'
+    };
+    $('pageBody').innerHTML = '<div class="alert info">Send a code only to the email address shown here. ' +
+      'If someone asks for it by phone or from another address, do not give it to them.</div>' +
+      '<div class="panel"><table><thead><tr><th>Person</th><th>Role</th><th>Requested</th><th>Status</th><th></th></tr></thead>' +
+      '<tbody id="rows">' + loadingRows(5, 4) + '</tbody></table></div>';
+
+    var rowsEl = $('rows');
+    api('/password-resets').then(function (rows) {
+      countResets(rows);
+      if (!rows.length) {
+        rowsEl.innerHTML = '<tr><td colspan="5">' +
+          empty('⚿', 'No requests', 'When someone taps "Forgot password?" in the app, they appear here.') + '</td></tr>';
+        return;
+      }
+      rowsEl.innerHTML = rows.map(function (r) {
+        return '<tr><td><div class="cell-main">' + esc(r.full_name) + '</div><div class="cell-sub">' + esc(r.email) + '</div></td>' +
+          '<td>' + rolePill(r.role) + '</td>' +
+          '<td class="muted">' + ago(r.requested_at) + '</td>' +
+          '<td>' + badge[r.state] + '</td>' +
+          '<td class="num" style="white-space:nowrap">' +
+          '<button class="btn btn-sm" data-issue="' + esc(r.id) + '">' + (r.state === 'waiting' ? 'Create code' : 'New code') + '</button> ' +
+          '<button class="btn btn-ghost btn-sm" data-dismiss="' + esc(r.id) + '">Dismiss</button></td></tr>';
+      }).join('');
+
+      on('[data-issue]', 'click', function (e) {
+        var btn = e.currentTarget;
+        btn.disabled = true;
+        api('/password-resets/' + btn.getAttribute('data-issue') + '/code', { method: 'POST' }).then(function (d) {
+          var text = 'Hello ' + d.full_name + ',\n\nYour JOBJOB password reset code is ' + d.code +
+            '\n\nIn the app, tap "Forgot password?", then "I have a code". It works once and lasts ' + d.hours +
+            ' hours.\n\nIf you did not ask for this, ignore this email.\n\nJOBJOB';
+          openDrawer('Reset code', d.full_name,
+            '<p>Send this to <b>' + esc(d.email) + '</b>. It works once and lasts ' + num(d.hours) + ' hours.</p>' +
+            '<p class="page-title" id="resetCode">' + esc(d.code) + '</p>' +
+            '<p class="muted">It cannot be shown again after you close this panel.</p>',
+            '<a class="btn" href="mailto:' + encodeURIComponent(d.email) + '?subject=' +
+            encodeURIComponent('Your JOBJOB password reset code') + '&body=' + encodeURIComponent(text) + '">Write the email</a>');
+          if (currentRoute() === '/resets') viewResets();
+        }).catch(function (err) { btn.disabled = false; toast(err.message, true); });
+      });
+      on('[data-dismiss]', 'click', function (e) {
+        var id = e.currentTarget.getAttribute('data-dismiss');
+        confirmThen('Dismiss this request? Any code already sent will stop working.', function () {
+          api('/password-resets/' + id, { method: 'DELETE' })
+            .then(viewResets)
+            .catch(function (err) { toast(err.message, true); });
+        });
+      });
+    }).catch(function (err) {
+      rowsEl.innerHTML = '<tr><td colspan="5"><div class="alert error">' + esc(err.message) + '</div></td></tr>';
+    });
+  }
+
+  /* ===========================================================
      BOOT
      =========================================================== */
   function updateCounts(t) {
@@ -940,6 +1009,7 @@
     router();
 
     api('/overview').then(function (d) { updateCounts(d.totals); }).catch(function () {});
+    api('/password-resets').then(countResets).catch(function () {});
   }
 
   // Restore an existing session on refresh.

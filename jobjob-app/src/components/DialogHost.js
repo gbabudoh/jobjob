@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Modal, Pressable, StyleSheet } from 'react-native';
 import { registerDialogHandler } from '../utils/dialog';
-import { colors, radius, shadowLg, spacing } from '../theme';
+import { colors, radius, spacing } from '../theme';
 
 /**
  * Renders the dialogs raised by `notify()` and `confirm()`. Mount it once,
@@ -12,6 +12,10 @@ export default function DialogHost() {
   const [current, setCurrent] = useState(null);
   const queue = useRef([]);
   const resolver = useRef(null);
+  // True for the moment between one dialog closing and the next opening. A
+  // request made in that gap waits its turn; opening it straight away would
+  // let the pending next() below wipe it and leave its promise unresolved.
+  const closing = useRef(false);
 
   const next = useCallback(() => {
     const item = queue.current.shift();
@@ -28,7 +32,7 @@ export default function DialogHost() {
     () =>
       registerDialogHandler((spec, resolve) => {
         queue.current.push({ spec, resolve });
-        if (!resolver.current) next();
+        if (!resolver.current && !closing.current) next();
       }),
     [next]
   );
@@ -38,9 +42,14 @@ export default function DialogHost() {
       const done = resolver.current;
       resolver.current = null;
       setCurrent(null);
-      if (done) done(value);
+      if (!done) return;
+      closing.current = true;
+      done(value);
       // Let the sheet close before the next one opens.
-      setTimeout(next, 120);
+      setTimeout(() => {
+        closing.current = false;
+        next();
+      }, 120);
     },
     [next]
   );
@@ -81,7 +90,7 @@ export default function DialogHost() {
                   pressed && { opacity: 0.85 },
                 ]}
               >
-                <Text style={[styles.btnText, b.variant === 'ghost' && styles.btnTextGhost]}>
+                <Text style={[styles.btnText, b.variant === 'ghost' && styles.btnTextGhost, b.variant === 'danger' && styles.btnTextDanger]}>
                   {b.text}
                 </Text>
               </Pressable>
@@ -96,7 +105,7 @@ export default function DialogHost() {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    backgroundColor: colors.scrim,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.lg,
@@ -108,18 +117,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     padding: spacing.lg,
     alignItems: 'center',
-    ...shadowLg,
   },
   mark: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
   },
-  markDanger: { backgroundColor: '#FEF2F2' },
+  markDanger: { backgroundColor: colors.dangerSoft },
   markGlyph: { fontSize: 20, fontWeight: '800', color: colors.accent },
   markGlyphDanger: { color: colors.danger },
   title: {
@@ -129,10 +137,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   message: {
-    fontSize: 13.5,
+    fontSize: 14.5,
     color: colors.dim,
     textAlign: 'center',
-    lineHeight: 20,
+    lineHeight: 21,
     marginTop: spacing.xs,
   },
   actions: {
@@ -144,12 +152,12 @@ const styles = StyleSheet.create({
   actionsSingle: { justifyContent: 'center' },
   btn: {
     flex: 1,
-    minHeight: 46,
-    borderRadius: radius.sm,
+    minHeight: 48,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.brand,
   },
   btnGhost: {
     backgroundColor: colors.surface,
@@ -157,6 +165,7 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   btnDanger: { backgroundColor: colors.danger },
-  btnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14.5 },
+  btnText: { textAlign: 'center', color: colors.navy, fontWeight: '700', fontSize: 14.5 },
   btnTextGhost: { color: colors.dim },
+  btnTextDanger: { color: '#FFFFFF' },
 });

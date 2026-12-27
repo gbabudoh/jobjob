@@ -223,3 +223,33 @@ CREATE INDEX IF NOT EXISTS idx_jobs_live
     ON jobs (status, expires_at DESC);
 CREATE INDEX IF NOT EXISTS idx_jobs_listed_at
     ON jobs ((COALESCE(reposted_at, created_at)) DESC);
+
+-- ============================================================
+-- INBOX
+-- One conversation per application: the candidate who applied and
+-- the employer who owns the role. Deleting either side deletes it.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS messages (
+    id             UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    application_id UUID NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+    sender_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body           TEXT NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    read_at        TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages (application_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages (application_id, sender_id) WHERE read_at IS NULL;
+
+-- ============================================================
+-- PASSWORD RESETS
+-- A user asks, an admin issues a one-time code and sends it to the
+-- account's own address. Only a hash of the code is stored.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS password_resets (
+    user_id      UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    requested_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    code_hash    TEXT,
+    expires_at   TIMESTAMPTZ,
+    attempts     INT NOT NULL DEFAULT 0
+);

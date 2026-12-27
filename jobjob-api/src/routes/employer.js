@@ -27,7 +27,8 @@ router.get(
       params.push(`%${q}%`);
       const idx = params.length;
       where.push(
-        `(u.full_name ILIKE $${idx} OR c.summary ILIKE $${idx} OR array_to_string(c.skills, ',') ILIKE $${idx})`
+        `(u.full_name ILIKE $${idx} OR c.summary ILIKE $${idx} OR array_to_string(c.skills, ',') ILIKE $${idx}
+          OR EXISTS (SELECT 1 FROM jsonb_array_elements(c.experience) e WHERE e->>'role' ILIKE $${idx}))`
       );
     }
     if (location) {
@@ -166,24 +167,6 @@ router.post(
     res.json({
       paid_listing_credits: rows[0]?.paid_listing_credits ?? 0,
       credited: inserted.rows.length > 0,
-    });
-  })
-);
-
-// POST /api/employer/credits/purchase — record a £4.99 listing credit purchase
-router.post(
-  '/credits/purchase',
-  asyncRoute(async (req, res) => {
-    const { rows } = await query(
-      `UPDATE users
-          SET paid_listing_credits = paid_listing_credits + 1
-        WHERE id = $1
-      RETURNING paid_listing_credits`,
-      [req.user.id]
-    );
-    res.json({
-      paid_listing_credits: rows[0]?.paid_listing_credits ?? 1,
-      price_gbp: 4.99,
     });
   })
 );

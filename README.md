@@ -9,9 +9,9 @@ Free job board for candidates and employers, funded by paid top-region sponsorsh
 **Stack:** Node 18+ / Express 4 / PostgreSQL 16 · Expo SDK 58 (React Native 0.88, React 19).
 The app runs on iOS, Android **and in the browser** via react-native-web.
 
-Nobody pays to use JOBJOB. Candidates build one CV and apply to anything; employers keep
-two roles live at a time for free. Revenue comes from sponsorship banners pinned above the
-candidate feed and the employer Submit Box.
+Candidates never pay: they build one CV and apply to anything. Employers get two free
+listings, then pay £4.99 for each further 30-day listing (Stripe; set `STRIPE_SECRET_KEY`).
+Sponsorship banners sit above the candidate feed and the employer Submit Box.
 
 ---
 
@@ -94,6 +94,23 @@ To produce a deployable static site:
 npm run build:web             # writes ./dist — serve it from any static host
 ```
 
+Screens have their own URLs (`/jobs/:id`, `/cv`, `/roles/new`), so the host must serve
+`index.html` for unknown paths. In nginx: `try_files $uri /index.html;`
+
+### How the app is organised
+
+| Folder in `jobjob-app/src` | Holds |
+|---|---|
+| `theme.js` | Every colour, spacing and radius value |
+| `navigation/` | Stacks, tabs and web URLs |
+| `session/` | Who is signed in, where that is stored, and the tab badges |
+| `screens/` | `auth`, `candidate`, `employer` and `shared` |
+| `components/` | Shared UI: header, cards, sheets, fields, dialogs |
+| `hooks/` | List loading, and the "discard changes?" guard |
+
+**Back:** `AppHeader` draws the back arrow. Stack screens return to the previous screen and
+tabs return to the first tab. Forms opened over the tabs use `useDiscardGuard`.
+
 Seed a demo banner to see the sponsor slot working:
 
 ```bash
@@ -157,7 +174,22 @@ ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-strong-password' ADMIN_NAME='Your 
 Further admins can be added from the console itself. Verify it with
 `bash test-admin.sh` (38 checks).
 
+## Inbox and password resets
+
+Both run on this API and database; no email service is involved. **Run `npm run migrate`
+before deploying them**, which adds the `messages` and `password_resets` tables.
+
+- **Inbox:** each application is one conversation. The app checks for new messages every
+  5 seconds in an open chat and every 30 seconds elsewhere.
+- **Forgot password:** requests appear in the admin console under *Password resets*. Create a
+  code there and send it to the email address shown, from your own mailbox. Codes work once,
+  last 24 hours and lock after 5 wrong tries. Never give a code out over the phone or to a
+  different address: whoever has it can take over the account.
+
 ## API reference
+
+Employer email and phone are left out of `/api/jobs` unless the request is signed in.
+
 
 | Method | Endpoint | Who | Purpose |
 |---|---|---|---|
@@ -171,12 +203,17 @@ Further admins can be added from the console itself. Verify it with
 | GET | `/api/categories` | public | Job categories |
 | GET | `/api/jobs` | public | Active roles; `category_id`, `search`, `limit`, `offset` |
 | GET | `/api/jobs/:id` | public | One role |
-| POST | `/api/jobs` | employer | Publish a role (403 at the cap) |
+| POST | `/api/jobs` | employer | Publish a role (402 when a listing must be bought) |
 | POST | `/api/jobs/:jobId/apply` | candidate | Apply (400 `NO_CV`, 409 duplicate) |
 | GET / POST | `/api/cv` | candidate | Read / upsert the structured CV |
 | GET | `/api/employer/jobs` | employer | Own roles, cap and applicant counts |
 | PATCH | `/api/employer/jobs/:id/status` | employer | Open or close a role |
 | DELETE | `/api/employer/jobs/:id` | employer | Remove a role |
+| GET | `/api/messages` | candidate, employer | Own conversations, newest first |
+| GET | `/api/messages/badges` | candidate, employer | Unread messages and new applicants |
+| GET / POST | `/api/messages/:applicationId` | the two people in it | Read (marks as read) / send |
+| POST | `/api/auth/forgot-password` | public | Ask an admin for a reset code |
+| POST | `/api/auth/reset-password` | public | Set a new password with that code |
 | GET | `/api/employer/submit-box` | employer | Applicants with full CVs |
 | PATCH | `/api/employer/applications/:id/status` | employer | pending/reviewed/shortlisted/rejected |
 | GET | `/api/ads/active?audience=` | public | Live banners (counts an impression) |

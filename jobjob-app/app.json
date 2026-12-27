@@ -33,7 +33,7 @@
       "shortName": "JOBJOB",
       "themeColor": "#0F172A",
       "backgroundColor": "#0F172A",
-      "description": "Free job listings and applications. No fees, ever."
+      "description": "One CV for every job. Applying is always free."
     },
     "plugins": [
       "expo-secure-store",

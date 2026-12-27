@@ -9,6 +9,7 @@ const { query } = require('../db');
 const { requireAdmin } = require('../middleware/auth');
 const { audit } = require('../utils/audit');
 const { asyncRoute, isEmail } = require('../utils/validate');
+const { newCode, hashCode, RESET_HOURS, MAX_ATTEMPTS } = require('../utils/resetCode');
 
 const router = express.Router();
 
@@ -584,6 +585,58 @@ router.delete(
       targetId: rows[0].id,
       targetLabel: rows[0].sponsor_name,
     });
+    res.json({ success: true });
+  })
+);
+
+// ===============================================================
+// PASSWORD RESETS — users ask in the app, admins issue a one-time code
+// ===============================================================
+router.get(
+  '/password-resets',
+  asyncRoute(async (_req, res) => {
+    const { rows } = await query(
+      `SELECT u.id, u.full_name, u.email, u.role, r.requested_at, r.expires_at,
+              CASE WHEN r.code_hash IS NULL THEN 'waiting'
+                   WHEN r.expires_at <= now() OR r.attempts >= ${MAX_ATTEMPTS} THEN 'expired'
+                   ELSE 'sent' END AS state
+         FROM password_resets r JOIN users u ON u.id = r.user_id
+        ORDER BY r.requested_at DESC LIMIT 200`
+    );
+    res.json(rows);
+  })
+);
+
+// Returns the code once. Only its hash is kept, so it cannot be shown again.
+router.post(
+  '/password-resets/:userId/code',
+  asyncRoute(async (req, res) => {
+    const code = newCode();
+    const { rows } = await query(
+      `UPDATE password_resets r
+          SET code_hash = $1, expires_at = now() + make_interval(hours => $2), attempts = 0
+         FROM users u
+        WHERE r.user_id = u.id AND u.id = $3 AND u.role <> 'admin'
+      RETURNING u.id, u.email, u.full_name`,
+      [hashCode(code), RESET_HOURS, req.params.userId]
+    );
+    const user = rows[0];
+    if (!user) return res.status(404).json({ error: 'That request no longer exists.' });
+    audit(req, { action: 'password.issue_code', targetType: 'user', targetId: user.id, targetLabel: user.email });
+    res.json({ code, email: user.email, full_name: user.full_name, hours: RESET_HOURS });
+  })
+);
+
+router.delete(
+  '/password-resets/:userId',
+  asyncRoute(async (req, res) => {
+    const { rows } = await query(
+      `DELETE FROM password_resets r USING users u
+        WHERE r.user_id = u.id AND u.id = $1 RETURNING u.id, u.email`,
+      [req.params.userId]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'That request no longer exists.' });
+    audit(req, { action: 'password.dismiss', targetType: 'user', targetId: rows[0].id, targetLabel: rows[0].email });
     res.json({ success: true });
   })
 );

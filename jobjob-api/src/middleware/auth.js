@@ -51,4 +51,7 @@ const authenticate = (roles = []) => async (req, res, next) => {
 /** Admin back office: a signed-in, active user whose role is 'admin'. */
 const requireAdmin = authenticate(['admin']);
 
-module.exports = { authenticate, requireAdmin };
+/** For public routes that show more to signed-in users. */
+const isSignedIn = (req) => Boolean(decode(req));
+
+module.exports = { authenticate, requireAdmin, isSignedIn };

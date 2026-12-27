@@ -6,7 +6,7 @@ import * as Google from 'expo-auth-session/providers/google';
 import * as AppleAuthentication from 'expo-apple-authentication';
 
 import api, { apiError } from './client';
-import { saveSession } from '../utils/session';
+import { saveSession } from '../session/storage';
 
 // Required so the Google popup closes cleanly and hands control back.
 WebBrowser.maybeCompleteAuthSession();

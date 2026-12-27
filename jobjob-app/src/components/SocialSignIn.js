@@ -23,7 +23,7 @@ export default function SocialSignIn({ onSuccess, onError, disabled }) {
     <View style={styles.wrap}>
       <View style={styles.rule}>
         <View style={styles.line} />
-        <Text style={styles.ruleText}>OR</Text>
+        <Text style={styles.ruleText}>or</Text>
         <View style={styles.line} />
       </View>
 
@@ -109,14 +109,12 @@ function GoogleMark() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { marginTop: spacing.lg },
+  wrap: {},
   rule: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },
   line: { flex: 1, height: 1, backgroundColor: colors.line },
   ruleText: {
     marginHorizontal: spacing.sm,
-    fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: 1,
+    fontSize: 13.5,
     color: colors.muted,
   },
   btn: {
@@ -124,8 +122,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    minHeight: 48,
-    borderRadius: radius.sm,
+    minHeight: 50,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.surface,
@@ -140,11 +138,11 @@ const styles = StyleSheet.create({
   labelDark: { color: '#FFFFFF' },
   appleMark: { color: '#FFFFFF', fontSize: 17, lineHeight: 20 },
   note: {
-    fontSize: 11,
+    fontSize: 13,
     color: colors.muted,
     textAlign: 'center',
     marginTop: spacing.xs,
-    lineHeight: 16,
+    lineHeight: 19,
   },
   gWrap: { width: 18, height: 18, borderRadius: 9, overflow: 'hidden' },
   gQuarter: { position: 'absolute', width: 9, height: 9 },

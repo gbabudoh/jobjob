@@ -254,7 +254,8 @@ button { font: inherit; cursor: pointer; }
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-  overflow: hidden;
+  /* Not hidden: that would make the sticky table head cover the first row. */
+  overflow: clip;
   margin-bottom: 18px;
   box-shadow: var(--shadow-sm);
 }

@@ -1,6 +1,6 @@
 import axios from 'axios';
 import Constants from 'expo-constants';
-import { getToken } from '../utils/session';
+import { getToken } from '../session/storage';
 
 /**
  * Base URL resolution order:
@@ -29,7 +29,7 @@ api.interceptors.request.use(async (config) => {
 export function apiError(err, fallback = 'Something went wrong. Please try again.') {
   if (err?.response?.data?.error) return err.response.data.error;
   if (err?.code === 'ECONNABORTED') return 'The server took too long to respond.';
-  if (!err?.response) return 'No connection. Check your internet and try again.';
+  if (err?.isAxiosError && !err.response) return 'No connection. Check your internet and try again.';
   return fallback;
 }
 

@@ -62,7 +62,7 @@ export default function SponsorBanner({ audience = 'candidate' }) {
       <Image source={{ uri: ad.banner_image_url }} style={styles.img} resizeMode="cover" />
       <View style={styles.scrim} />
       <View style={styles.overlay}>
-        <Text style={styles.badge}>SPONSORED • {ad.sponsor_name.toUpperCase()}</Text>
+        <Text style={styles.badge}>Sponsored by {ad.sponsor_name}</Text>
         <Text style={styles.title} numberOfLines={2}>
           {ad.title}
         </Text>
@@ -81,18 +81,16 @@ export default function SponsorBanner({ audience = 'candidate' }) {
 const styles = StyleSheet.create({
   box: {
     height: 108,
-    marginHorizontal: spacing.md,
-    marginTop: spacing.md,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     overflow: 'hidden',
     backgroundColor: colors.navySoft,
   },
   img: { width: '100%', height: '100%' },
-  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(15,23,42,0.45)' },
+  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15,23,42,0.45)' },
   overlay: { position: 'absolute', bottom: spacing.sm, left: spacing.md, right: spacing.md },
-  badge: { color: colors.gold, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
-  title: { color: '#FFFFFF', fontSize: 15, fontWeight: '700', marginTop: 2 },
+  badge: { color: colors.brand, fontSize: 12.5, fontWeight: '700' },
+  title: { color: '#FFFFFF', fontSize: 16, fontWeight: '700', marginTop: 2 },
   dots: { position: 'absolute', top: spacing.sm, right: spacing.md, flexDirection: 'row', gap: 4 },
   dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.4)' },
-  dotOn: { backgroundColor: colors.gold },
+  dotOn: { backgroundColor: colors.brand },
 });
