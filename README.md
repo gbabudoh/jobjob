@@ -241,6 +241,24 @@ eas init                       # creates the project ID in app.json: commit that
   service account key in Firebase and upload it with `eas credentials` (Android, Google Service
   Account, FCM V1). Keep that key out of git.
 
+## Busy times
+
+- **Remembered answers:** the job list, place counts and banners are kept in memory for 10 seconds
+  and categories for 5 minutes (`jobjob-api/src/utils/cache.js`), so a crowd costs one query. A new,
+  closed or removed role shows at once on the copy of the API that changed it, and within 10
+  seconds on any other. After editing roles directly in the database, allow 10 seconds.
+- **Too busy:** a request waits at most 5 seconds for a database connection and 8 for a query.
+  With 100 already waiting, new ones are turned away at once. Either way the app shows *JOBJOB is
+  busy right now* (503, `BUSY`), and the job list keeps working from its last good answer for up to
+  a minute.
+- **Banner views** are saved together every 5 seconds. A crash can lose the last few.
+- **Settings:** `DB_POOL_MAX` is per copy of the API. Copies times that number, plus anything else
+  using the database server, must stay under its `max_connections`.
+- **Search** has no text index on purpose: with 60,000 roles the slowest search took 0.15 seconds,
+  and an index made common words 10 to 80 times slower. Measure again before adding one.
+
+Check it with `node test-busy.js` (no server needed).
+
 ## API reference
 
 **Who sees contact details:** `/api/jobs` never returns an employer's email or phone; candidates

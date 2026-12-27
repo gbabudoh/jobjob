@@ -5,9 +5,19 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
+/** A whole number from the environment, or the default. 0 means no limit. */
+const setting = (name, fallback) => {
+  const n = Number.parseInt(process.env[name], 10);
+  return n >= 0 ? n : fallback;
+};
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  max: 10,
+  // For each copy of the API. Together they must stay under the database's own limit.
+  max: setting('DB_POOL_MAX', 10) || 10,
+  // Give up rather than hang: on waiting for a free connection, and on a slow query.
+  connectionTimeoutMillis: 5000,
+  statement_timeout: setting('DB_QUERY_SECONDS', 8) * 1000,
   idleTimeoutMillis: 30000,
   ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : undefined,
 });
@@ -26,7 +36,7 @@ async function withTransaction(fn) {
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {}); // keep the first error
     throw err;
   } finally {
     client.release();

@@ -1,5 +1,7 @@
 const express = require('express');
 const { query } = require('../db');
+const cache = require('../utils/cache');
+const { countViews } = require('../utils/views');
 const { asyncRoute } = require('../utils/validate');
 
 const router = express.Router();
@@ -12,7 +14,7 @@ router.get(
       ? req.query.audience
       : 'candidate';
 
-    const { rows } = await query(
+    const load = () => query(
       `SELECT id, sponsor_name, title, banner_image_url, target_url
          FROM sponsorships
         WHERE is_active = TRUE
@@ -20,15 +22,11 @@ router.get(
           AND target_audience IN ($1, 'both')
         ORDER BY created_at DESC`,
       [audience]
-    );
+    ).then((r) => r.rows);
 
-    if (rows.length) {
-      // Fire-and-forget: a failed impression count must never break the feed.
-      query('UPDATE sponsorships SET impressions = impressions + 1 WHERE id = ANY($1::uuid[])', [
-        rows.map((a) => a.id),
-      ]).catch((err) => console.error('[ads] impression update failed:', err.message));
-    }
-    res.json(rows);
+    const list = await cache.remember(`ads:${audience}`, 10, load);
+    countViews(JSON.parse(list.json).map((ad) => ad.id));
+    cache.send(req, res, list);
   })
 );
 

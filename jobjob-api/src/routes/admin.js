@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 
 const { query } = require('../db');
+const cache = require('../utils/cache');
 const { requireAdmin } = require('../middleware/auth');
 const { audit } = require('../utils/audit');
 const { asyncRoute, isEmail, isUuid } = require('../utils/validate');
@@ -89,6 +90,18 @@ router.post(
 
 // Everything past this point requires an active admin session.
 router.use(requireAdmin);
+
+// Removing a job, suspending someone or pausing a banner must show at once.
+router.use((req, res, next) => {
+  if (req.method !== 'GET') {
+    const json = res.json.bind(res);
+    res.json = (body) => {
+      cache.clear();
+      return json(body);
+    };
+  }
+  next();
+});
 
 router.get(
   '/auth/me',

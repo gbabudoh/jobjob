@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const cache = require('../utils/cache');
 const { query } = require('../db');
 const { authenticate } = require('../middleware/auth');
 const { check, asyncRoute } = require('../utils/validate');
@@ -119,6 +120,7 @@ router.delete(
   authenticate(),
   asyncRoute(async (req, res) => {
     await query('DELETE FROM users WHERE id = $1', [req.user.id]);
+    cache.clear(); // an employer's roles go with them
     return res.json({ success: true });
   })
 );

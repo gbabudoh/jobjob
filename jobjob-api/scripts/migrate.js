@@ -3,6 +3,7 @@
  * Usage: npm run migrate
  */
 require('dotenv').config();
+process.env.DB_QUERY_SECONDS = '0'; // changing a large table may take a while
 const fs = require('fs');
 const path = require('path');
 const { pool } = require('../src/db');

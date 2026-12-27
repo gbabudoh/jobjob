@@ -1,12 +1,18 @@
 /**
  * Listing lifecycle: the 5-role cap, 30-day expiry and repost.
  * Expiry is forced by writing expires_at directly, so no waiting.
+ * Usage: BASE=http://localhost:4000 node test-lifecycle.js
  */
 require('dotenv').config();
 const { query } = require('./src/db');
 const http = require('http');
 
-const API = { host: 'localhost', port: 4000 };
+if (!process.env.BASE) {
+  console.error('Set BASE to the API to test. It must use the same database as DATABASE_URL.');
+  process.exit(1);
+}
+const { hostname, port } = new URL(process.env.BASE);
+const API = { host: hostname, port };
 let pass = 0, fail = 0;
 const ok = (label, cond, extra = '') => {
   console.log('  ' + (cond ? '\u001b[32mPASS\u001b[0m' : '\u001b[31mFAIL\u001b[0m') + '  ' + label + (extra ? '  (' + extra + ')' : ''));
@@ -79,6 +85,7 @@ const req = (path, method = 'GET', body = null, token = null) =>
   ok('a live role appears in the candidate feed', inFeed(victim, feedBefore));
 
   await query('UPDATE jobs SET expires_at = now() - INTERVAL \'1 day\' WHERE id = $1', [victim]);
+  await new Promise((r) => setTimeout(r, 10500)); // the feed is remembered for 10 seconds
 
   const feedAfter = await req('/api/jobs?limit=100');
   ok('an expired role leaves the feed', !inFeed(victim, feedAfter));

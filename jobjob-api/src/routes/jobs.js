@@ -1,5 +1,6 @@
 const express = require('express');
-const { query } = require('../db');
+const { query, withTransaction } = require('../db');
+const cache = require('../utils/cache');
 const { authenticate } = require('../middleware/auth');
 const { check, asyncRoute } = require('../utils/validate');
 const { getPlace, matchPlace, labelOf, isRemote } = require('../utils/places');
@@ -14,8 +15,8 @@ router.get(
   '/',
   asyncRoute(async (req, res) => {
     const { category_id, search } = req.query;
-    const limit = Math.min(Number(req.query.limit) || 50, 100);
-    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 50, 1), 100);
+    const offset = Math.max(Number.parseInt(req.query.offset, 10) || 0, 0);
 
     const params = [];
     const where = [liveClause('j')];
@@ -25,7 +26,7 @@ router.get(
       where.push(`j.category_id = $${params.length}`);
     }
     if (search && String(search).trim()) {
-      params.push(`%${String(search).trim()}%`);
+      params.push(`%${String(search).trim().slice(0, 100)}%`);
       const p = `$${params.length}`;
       where.push(`(j.title ILIKE ${p} OR j.location ILIKE ${p} OR u.company_name ILIKE ${p})`);
     }
@@ -38,7 +39,7 @@ router.get(
     if (req.query.remote === '1') where.push('j.is_remote');
     params.push(limit, offset);
 
-    const { rows } = await query(
+    const load = () => query(
       `SELECT j.id, j.title, j.description, j.location, j.salary_range,
               j.status, j.created_at,
               j.expires_at, ${listedAt('j')} AS listed_at,
@@ -51,8 +52,10 @@ router.get(
         ORDER BY ${listedAt('j')} DESC
         LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
-    );
-    res.json(rows);
+    ).then((r) => r.rows);
+
+    const key = `jobs:${where.join()}:${JSON.stringify(params)}`;
+    cache.send(req, res, await cache.remember(key, 10, load));
   })
 );
 
@@ -152,34 +155,38 @@ router.post(
     }
 
     const useFree = free_remaining > 0;
-    await query(
-      useFree
-        ? 'UPDATE users SET free_listings_used = free_listings_used + 1 WHERE id = $1'
-        : 'UPDATE users SET paid_listing_credits = GREATEST(0, paid_listing_credits - 1) WHERE id = $1',
-      [req.user.id]
-    );
+    // Together, so a failure cannot use up a listing without publishing the role.
+    const { rows } = await withTransaction(async (client) => {
+      await client.query(
+        useFree
+          ? 'UPDATE users SET free_listings_used = free_listings_used + 1 WHERE id = $1'
+          : 'UPDATE users SET paid_listing_credits = GREATEST(0, paid_listing_credits - 1) WHERE id = $1',
+        [req.user.id]
+      );
 
-    const { rows } = await query(
-      `INSERT INTO jobs (employer_id, category_id, title, description, location,
-                         salary_range, contact_email, contact_phone, is_remote, nation, region, town,
-                         expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, ${freshExpiry()})
-       RETURNING *`,
-      [
-        req.user.id,
-        category_id ? Number(category_id) : null,
-        values.title,
-        values.description,
-        where.location,
-        values.salary_range,
-        values.contact_email,
-        values.contact_phone,
-        where.is_remote,
-        where.place?.nation ?? null,
-        where.place?.region ?? null,
-        where.place?.town ?? null,
-      ]
-    );
+      return client.query(
+        `INSERT INTO jobs (employer_id, category_id, title, description, location,
+                           salary_range, contact_email, contact_phone, is_remote, nation, region, town,
+                           expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, ${freshExpiry()})
+         RETURNING *`,
+        [
+          req.user.id,
+          category_id ? Number(category_id) : null,
+          values.title,
+          values.description,
+          where.location,
+          values.salary_range,
+          values.contact_email,
+          values.contact_phone,
+          where.is_remote,
+          where.place?.nation ?? null,
+          where.place?.region ?? null,
+          where.place?.town ?? null,
+        ]
+      );
+    });
+    cache.clear();
     res.status(201).json(rows[0]);
   })
 );

@@ -1,6 +1,7 @@
 const express = require('express');
 const Stripe = require('stripe');
 const { query, withTransaction } = require('../db');
+const cache = require('../utils/cache');
 const { authenticate } = require('../middleware/auth');
 const { asyncRoute, isUuid } = require('../utils/validate');
 const { capStatus, LISTING_PRICE_GBP } = require('./jobs');
@@ -217,28 +218,30 @@ router.post(
       return res.status(403).json({ error: 'Session does not belong to this account.' });
     }
 
-    // Idempotent: only credit once per session_id
-    const inserted = await query(
-      `INSERT INTO stripe_payments (session_id, user_id, amount_pence, status)
-       VALUES ($1, $2, $3, 'paid')
-       ON CONFLICT (session_id) DO NOTHING
-       RETURNING session_id`,
-      [session.id, req.user.id, session.amount_total || 499]
-    );
-
-    if (inserted.rows.length > 0) {
-      await query(
+    // Idempotent: only credit once per session_id. Together, so a payment is
+    // never recorded without its credit.
+    const credited = await withTransaction(async (client) => {
+      const inserted = await client.query(
+        `INSERT INTO stripe_payments (session_id, user_id, amount_pence, status)
+         VALUES ($1, $2, $3, 'paid')
+         ON CONFLICT (session_id) DO NOTHING
+         RETURNING session_id`,
+        [session.id, req.user.id, session.amount_total || 499]
+      );
+      if (!inserted.rows.length) return false;
+      await client.query(
         'UPDATE users SET paid_listing_credits = paid_listing_credits + 1 WHERE id = $1',
         [req.user.id]
       );
-    }
+      return true;
+    });
 
     const { rows } = await query('SELECT paid_listing_credits FROM users WHERE id = $1', [
       req.user.id,
     ]);
     res.json({
       paid_listing_credits: rows[0]?.paid_listing_credits ?? 0,
-      credited: inserted.rows.length > 0,
+      credited,
     });
   })
 );
@@ -277,6 +280,7 @@ router.patch(
       'UPDATE jobs SET status = $1 WHERE id = $2 AND employer_id = $3 RETURNING *',
       [status, req.params.id, req.user.id]
     );
+    cache.clear();
     res.json(rows[0]);
   })
 );
@@ -298,6 +302,7 @@ router.post(
     // costs: a free listing while any remain, otherwise a paid credit. A role
     // still inside its current run is simply being extended early and is not
     // charged twice.
+    let charge = null;
     if (!owned.rows[0].is_live) {
       const { cap, free_remaining, paid_listing_credits, free_listings_used } = await capStatus(
         req.user.id
@@ -315,23 +320,26 @@ router.post(
         });
       }
 
-      await query(
+      charge =
         free_remaining > 0
           ? 'UPDATE users SET free_listings_used = free_listings_used + 1 WHERE id = $1'
-          : 'UPDATE users SET paid_listing_credits = GREATEST(0, paid_listing_credits - 1) WHERE id = $1',
-        [req.user.id]
-      );
+          : 'UPDATE users SET paid_listing_credits = GREATEST(0, paid_listing_credits - 1) WHERE id = $1';
     }
 
-    const { rows } = await query(
-      `UPDATE jobs
-          SET status      = 'active',
-              expires_at  = ${freshExpiry()},
-              reposted_at = now()
-        WHERE id = $1 AND employer_id = $2
-      RETURNING *`,
-      [req.params.id, req.user.id]
-    );
+    // Together, so a failure cannot use up a listing without reposting the role.
+    const { rows } = await withTransaction(async (client) => {
+      if (charge) await client.query(charge, [req.user.id]);
+      return client.query(
+        `UPDATE jobs
+            SET status      = 'active',
+                expires_at  = ${freshExpiry()},
+                reposted_at = now()
+          WHERE id = $1 AND employer_id = $2
+        RETURNING *`,
+        [req.params.id, req.user.id]
+      );
+    });
+    cache.clear();
     res.json({ ...rows[0], listing_days: LISTING_DAYS });
   })
 );
@@ -345,6 +353,7 @@ router.delete(
       req.user.id,
     ]);
     if (!rowCount) return res.status(404).json({ error: 'Role not found.' });
+    cache.clear();
     res.json({ success: true });
   })
 );

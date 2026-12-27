@@ -14,6 +14,8 @@ if (!process.env.JWT_SECRET) {
 
 const { pool } = require('./src/db');
 const { rateLimitKey } = require('./src/middleware/auth');
+const { isBusy, sendBusy, turnAwayWhenFull } = require('./src/utils/busy');
+const { saveViews } = require('./src/utils/views');
 
 const authRoutes = require('./src/routes/auth');
 const socialRoutes = require('./src/routes/social');
@@ -76,9 +78,11 @@ const apiLimiter = rateLimit({
   keyGenerator: rateLimitKey,
   standardHeaders: true,
   legacyHeaders: false,
+  message: { error: 'That was a lot at once. Wait a minute, then try again.' },
 });
 
 app.use('/api', apiLimiter);
+app.use('/api', turnAwayWhenFull(pool));
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/forgot-password', resetLimiter);
@@ -122,6 +126,10 @@ app.use((err, _req, res, _next) => {
   if (err?.message?.startsWith('Banner must be')) {
     return res.status(415).json({ error: err.message });
   }
+  if (isBusy(err)) {
+    console.error('[jobjob-api] busy:', err.message);
+    return sendBusy(res);
+  }
   console.error('[jobjob-api]', err);
   return res.status(500).json({ error: 'Something went wrong. Please try again.' });
 });
@@ -131,7 +139,7 @@ const server = app.listen(PORT, () => console.log(`JOBJOB API listening on :${PO
 
 const shutdown = (signal) => () => {
   console.log(`[jobjob-api] ${signal} received, shutting down.`);
-  server.close(() => pool.end().then(() => process.exit(0)));
+  server.close(() => saveViews().then(() => pool.end()).then(() => process.exit(0)));
 };
 process.on('SIGTERM', shutdown('SIGTERM'));
 process.on('SIGINT', shutdown('SIGINT'));
