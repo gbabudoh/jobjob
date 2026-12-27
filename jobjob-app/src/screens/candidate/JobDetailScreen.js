@@ -4,9 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api, { apiError } from '../../api/client';
 import useRemoteList from '../../hooks/useRemoteList';
 import { Banner, Button, Card, Empty, Loading, Meta, Section } from '../../components/UI';
+import InterviewCard from '../../components/InterviewCard';
+import Journey from '../../components/Journey';
 import { ScreenBackground } from '../../components/Brand';
 import { recall } from '../../utils/recordCache';
-import { statusOf } from '../../utils/candidate';
 import { formatDate } from '../../utils/format';
 import { notify, confirm } from '../../utils/dialog';
 import { colors, layout, spacing } from '../../theme';
@@ -14,6 +15,15 @@ import { colors, layout, spacing } from '../../theme';
 const isOpen = (job) =>
   (job.status || 'active') === 'active' &&
   (!job.expires_at || new Date(job.expires_at).getTime() > Date.now());
+
+/** What to say under the progress line. An interview has its own card instead. */
+const PROGRESS = {
+  pending: 'You will see it here when the employer opens your application.',
+  reviewed: 'The employer has looked at your CV.',
+  shortlisted: 'Good news, you are on the shortlist.',
+  hired: 'Congratulations, you got the role!',
+  rejected: 'The employer is not taking this application further.',
+};
 
 export default function JobDetailScreen({ route, navigation }) {
   const { jobId } = route.params;
@@ -76,8 +86,6 @@ export default function JobDetailScreen({ route, navigation }) {
     );
   }
 
-  const status = application && statusOf(application.status);
-
   return (
     <ScreenBackground>
       <ScrollView contentContainerStyle={layout.content}>
@@ -97,6 +105,17 @@ export default function JobDetailScreen({ route, navigation }) {
           </View>
         </Card>
 
+        {!!application && (
+          <Section title="Your application">
+            <Journey status={application.status} reached={application.reached} />
+            {!!PROGRESS[application.status] && <Text style={styles.body}>{PROGRESS[application.status]}</Text>}
+            {application.status === 'interview' && !!application.interview && (
+              <InterviewCard interview={application.interview} applicationId={application.id} live onChanged={reload} />
+            )}
+            <Text style={styles.applied}>Applied {formatDate(application.applied_at)}</Text>
+          </Section>
+        )}
+
         <Section title="About the role">
           <Text style={styles.body}>{job.description}</Text>
         </Section>
@@ -104,18 +123,12 @@ export default function JobDetailScreen({ route, navigation }) {
 
       <View style={[styles.bar, { paddingBottom: bottom + 12 }]}>
         <View style={[layout.centered, { gap: 8 }]}>
-          {status ? (
-            <>
-              <Banner
-                tone={status.tone === 'danger' ? 'neutral' : status.tone}
-                text={`Applied ${formatDate(application.applied_at)}. Status: ${status.candidate}.`}
-              />
-              <Button
-                title="Message the employer"
-                icon="chatbubble-outline"
-                onPress={() => navigation.navigate('Chat', { applicationId: application.id })}
-              />
-            </>
+          {application ? (
+            <Button
+              title="Message the employer"
+              icon="chatbubble-outline"
+              onPress={() => navigation.navigate('Chat', { applicationId: application.id })}
+            />
           ) : !isOpen(job) ? (
             <Banner tone="neutral" text="This role has closed and is not taking applications." />
           ) : (
@@ -135,6 +148,7 @@ const styles = StyleSheet.create({
   company: { color: colors.dim, fontSize: 16, marginTop: 2 },
   salary: { color: colors.success, fontSize: 18, fontWeight: '700' },
   body: { fontSize: 15.5, color: colors.text, lineHeight: 24 },
+  applied: { fontSize: 13, color: colors.muted },
   bar: {
     backgroundColor: colors.surface,
     borderTopWidth: 1,

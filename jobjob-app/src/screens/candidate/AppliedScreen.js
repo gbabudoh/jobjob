@@ -6,8 +6,15 @@ import JobCard from '../../components/JobCard';
 import { Banner, Button, Empty, Loading, Pill } from '../../components/UI';
 import { ScreenBackground } from '../../components/Brand';
 import { statusOf } from '../../utils/candidate';
-import { formatDate } from '../../utils/format';
+import { formatDate, formatDay, formatTime } from '../../utils/format';
 import { colors, layout } from '../../theme';
+
+/** The interview if one is on, otherwise when they applied. */
+function footOf({ status, interview, applied_at: appliedAt }) {
+  if (status !== 'interview' || !['invited', 'accepted'].includes(interview?.state)) return `Applied ${formatDate(appliedAt)}`;
+  const at = new Date(interview.starts_at);
+  return `Interview ${formatDay(at)}, ${formatTime(at)}`;
+}
 
 const fetchApplications = async () => (await api.get('/cv/applications')).data;
 
@@ -29,7 +36,7 @@ export default function AppliedScreen({ navigation }) {
             <JobCard
               job={item}
               pill={<Pill label={status.candidate} tone={status.tone} />}
-              foot={`Applied ${formatDate(item.applied_at)}`}
+              foot={footOf(item)}
               onPress={() => navigation.navigate('JobDetail', { jobId: item.job_id })}
             />
           );

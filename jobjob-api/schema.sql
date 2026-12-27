@@ -273,3 +273,32 @@ CREATE TABLE IF NOT EXISTS invites (
 );
 
 CREATE INDEX IF NOT EXISTS idx_invites_candidate ON invites (candidate_id);
+
+-- ============================================================
+-- APPLICATION JOURNEY
+-- Applied > reviewed > shortlisted > interview > hired or not selected.
+-- Each step writes a message to the application's conversation, so the
+-- candidate is told in their inbox.
+-- ============================================================
+ALTER TABLE applications DROP CONSTRAINT IF EXISTS applications_status_check;
+ALTER TABLE applications ADD CONSTRAINT applications_status_check
+    CHECK (status IN ('pending', 'reviewed', 'shortlisted', 'interview', 'hired', 'rejected'));
+
+-- A new time is a new row; the old one becomes 'replaced'.
+CREATE TABLE IF NOT EXISTS interviews (
+    id             UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    application_id UUID NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+    starts_at      TIMESTAMPTZ NOT NULL,
+    mode           VARCHAR(20) NOT NULL CHECK (mode IN ('in_person', 'phone', 'video')),
+    place          VARCHAR(500),
+    note           VARCHAR(1000),
+    state          VARCHAR(20) NOT NULL DEFAULT 'invited'
+                   CHECK (state IN ('invited', 'accepted', 'new_time', 'declined', 'replaced', 'cancelled')),
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE INDEX IF NOT EXISTS idx_interviews_application ON interviews (application_id, created_at DESC);
+
+-- 'text' is typed by a person. Any other kind is the journey step it announces.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'text';
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS interview_id UUID REFERENCES interviews(id) ON DELETE CASCADE;

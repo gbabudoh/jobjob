@@ -1,10 +1,12 @@
 const express = require('express');
 const Stripe = require('stripe');
-const { query } = require('../db');
+const { query, withTransaction } = require('../db');
 const { authenticate } = require('../middleware/auth');
 const { asyncRoute, isUuid } = require('../utils/validate');
 const { capStatus, LISTING_PRICE_GBP } = require('./jobs');
 const { LISTING_DAYS, liveClause, freshExpiry } = require('../utils/listing');
+const { advance, JOURNEY_COLS } = require('../utils/journey');
+const { readInterview } = require('../utils/interview');
 
 const getStripe = () => {
   const key = process.env.STRIPE_SECRET_KEY;
@@ -365,50 +367,80 @@ router.get(
   })
 );
 
+/** An applicant with their CV. $1 is always the employer who owns the role. */
+const APPLICANT_COLS = `
+  a.id AS application_id, a.status AS application_status, a.applied_at,
+  j.id AS job_id, j.title AS job_title,
+  u.id AS candidate_id, u.full_name AS candidate_name, u.email AS candidate_email,
+  c.phone, c.location, c.summary, c.experience, c.education, c.skills, c.updated_at AS cv_updated_at`;
+
+const APPLICANTS = `
+  FROM applications a
+  JOIN jobs  j ON a.job_id = j.id
+  JOIN users u ON a.candidate_id = u.id
+  LEFT JOIN cvs c ON c.candidate_id = u.id
+ WHERE j.employer_id = $1`;
+
 // GET /api/employer/submit-box — every applicant with their full CV
 router.get(
   '/submit-box',
   asyncRoute(async (req, res) => {
     const { rows } = await query(
-      `SELECT a.id        AS application_id,
-              a.status    AS application_status,
-              a.applied_at,
-              j.id        AS job_id,
-              j.title     AS job_title,
-              u.id        AS candidate_id,
-              u.full_name AS candidate_name,
-              u.email     AS candidate_email,
-              c.phone, c.location, c.summary, c.experience, c.education, c.skills,
-              c.updated_at AS cv_updated_at
-         FROM applications a
-         JOIN jobs  j ON a.job_id = j.id
-         JOIN users u ON a.candidate_id = u.id
-         LEFT JOIN cvs c ON c.candidate_id = u.id
-        WHERE j.employer_id = $1
-        ORDER BY a.applied_at DESC`,
+      `SELECT ${APPLICANT_COLS} ${APPLICANTS} ORDER BY a.applied_at DESC`,
       [req.user.id]
     );
     res.json(rows);
   })
 );
 
-// PATCH /api/employer/applications/:id/status
+// GET /api/employer/applications/:id — one applicant with their full CV.
+// Opening it is what marks a new application as reviewed.
+router.get(
+  '/applications/:id',
+  asyncRoute(async (req, res) => {
+    const target = { applicationId: req.params.id, employerId: req.user.id, to: 'reviewed' };
+    if (!isUuid(target.applicationId) || !(await withTransaction((client) => advance(client, target)))) {
+      return res.status(404).json({ error: 'Application not found.' });
+    }
+    const { rows } = await query(
+      `SELECT ${APPLICANT_COLS}, ${JOURNEY_COLS} ${APPLICANTS} AND a.id = $2`,
+      [req.user.id, req.params.id]
+    );
+    res.json(rows[0]);
+  })
+);
+
+/** Takes a step in the journey and answers the request. */
+async function step(req, res, to, interview) {
+  const target = { applicationId: req.params.id, employerId: req.user.id, to, interview };
+  const out = isUuid(target.applicationId) ? await withTransaction((client) => advance(client, target)) : null;
+  if (!out) return res.status(404).json({ error: 'Application not found.' });
+  if (out.status !== to) {
+    return res.status(409).json({ error: 'This application has already moved on. Refresh to see where it is.' });
+  }
+  res.json({ id: target.applicationId, status: out.status });
+}
+
+// PATCH /api/employer/applications/:id/status — the candidate is told in their inbox
 router.patch(
   '/applications/:id/status',
   asyncRoute(async (req, res) => {
     const { status } = req.body;
-    if (!['pending', 'reviewed', 'shortlisted', 'rejected'].includes(status)) {
+    if (!['reviewed', 'shortlisted', 'hired', 'rejected'].includes(status)) {
       return res.status(400).json({ error: 'Invalid application status.' });
     }
-    const { rows } = await query(
-      `UPDATE applications a SET status = $1
-         WHERE a.id = $2
-           AND EXISTS (SELECT 1 FROM jobs j WHERE j.id = a.job_id AND j.employer_id = $3)
-       RETURNING a.*`,
-      [status, req.params.id, req.user.id]
-    );
-    if (!rows[0]) return res.status(404).json({ error: 'Application not found.' });
-    res.json(rows[0]);
+    await step(req, res, status);
+  })
+);
+
+// POST /api/employer/applications/:id/interviews — { starts_at, mode, place, note }.
+// Sending another replaces the last one.
+router.post(
+  '/applications/:id/interviews',
+  asyncRoute(async (req, res) => {
+    const { error, interview } = readInterview(req.body);
+    if (error) return res.status(400).json({ error });
+    await step(req, res, 'interview', interview);
   })
 );
 

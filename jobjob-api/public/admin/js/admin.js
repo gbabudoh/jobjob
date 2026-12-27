@@ -723,7 +723,7 @@
           $('pagerHost').innerHTML = '';
           return;
         }
-        var stages = { pending: 'info', reviewed: 'warn', shortlisted: 'ok', rejected: 'off' };
+        var stages = { pending: 'info', reviewed: 'warn', shortlisted: 'ok', interview: 'ok', hired: 'ok', rejected: 'off' };
         $('rows').innerHTML = d.rows.map(function (a) {
           return '<tr>' +
             '<td><div class="cell-main">' + esc(a.candidate_name) + '</div>' +

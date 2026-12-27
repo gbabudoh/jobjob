@@ -23,9 +23,9 @@ const TONES = {
 
 // ---------- actions ----------
 
-/** `primary` (yellow) is for a screen's single main action. */
+/** `primary` (yellow) is for a screen's single main action; `dark` for the main one inside a card. */
 export function Button({ title, icon, onPress, loading, variant = 'primary', disabled, style }) {
-  const fg = { primary: colors.navy, ghost: colors.accent, danger: '#FFFFFF' }[variant];
+  const fg = { primary: colors.navy, ghost: colors.accent, dark: colors.onNavy, danger: '#FFFFFF' }[variant];
   const off = disabled || loading;
   return (
     <Pressable
@@ -36,6 +36,7 @@ export function Button({ title, icon, onPress, loading, variant = 'primary', dis
       style={({ pressed }) => [
         styles.btn,
         variant === 'ghost' && styles.btnGhost,
+        variant === 'dark' && styles.btnDark,
         variant === 'danger' && styles.btnDanger,
         pressed && (variant === 'primary' ? styles.btnPressed : styles.dimmed),
         off && styles.btnOff,
@@ -287,6 +288,7 @@ const styles = StyleSheet.create({
   },
   btnPressed: { backgroundColor: colors.brandPressed },
   btnGhost: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
+  btnDark: { backgroundColor: colors.navy },
   btnDanger: { backgroundColor: colors.danger },
   btnOff: { opacity: 0.55 },
   btnText: { fontWeight: '700', fontSize: 15.5, flexShrink: 1 },

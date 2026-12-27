@@ -21,15 +21,22 @@ export function toCandidate(row) {
     experience: asArray(cv.experience),
     education: asArray(cv.education),
     skills: asArray(cv.skills),
+    reached: row.reached || [],
+    interview: row.interview || null,
   };
 }
 
-/** Application statuses, worded for each side. `id` is what the API stores. */
+/**
+ * Application statuses in order, worded for each side. `id` is what the API
+ * stores; `update` heads the message sent when an application gets there.
+ */
 export const STATUSES = [
   { id: 'pending', employer: 'New', candidate: 'Sent', tone: 'info', icon: 'paper-plane-outline' },
-  { id: 'reviewed', employer: 'Reviewed', candidate: 'Reviewed', tone: 'neutral', icon: 'eye-outline' },
-  { id: 'shortlisted', employer: 'Shortlisted', candidate: 'Shortlisted', tone: 'success', icon: 'star-outline' },
-  { id: 'rejected', employer: 'Rejected', candidate: 'Not selected', tone: 'danger', icon: 'close-circle-outline' },
+  { id: 'reviewed', employer: 'Reviewed', candidate: 'Reviewed', tone: 'neutral', icon: 'eye-outline', update: 'CV reviewed' },
+  { id: 'shortlisted', employer: 'Shortlisted', candidate: 'Shortlisted', tone: 'success', icon: 'star-outline', update: 'Shortlisted' },
+  { id: 'interview', employer: 'Interview', candidate: 'Interview', tone: 'warn', icon: 'calendar-outline', update: 'Interview invite' },
+  { id: 'hired', employer: 'Hired', candidate: 'Hired', tone: 'success', icon: 'trophy-outline', update: 'Hired' },
+  { id: 'rejected', employer: 'Not selected', candidate: 'Not selected', tone: 'neutral', icon: 'close-circle-outline', update: 'Not selected' },
 ];
 
 export const statusOf = (id) => STATUSES.find((s) => s.id === id) || STATUSES[0];

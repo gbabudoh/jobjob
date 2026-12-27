@@ -2,6 +2,7 @@ const express = require('express');
 const { query } = require('../db');
 const { authenticate } = require('../middleware/auth');
 const { asyncRoute } = require('../utils/validate');
+const { JOURNEY_COLS } = require('../utils/journey');
 
 const router = express.Router();
 
@@ -63,7 +64,7 @@ router.get(
   authenticate(['candidate']),
   asyncRoute(async (req, res) => {
     const { rows } = await query(
-      `SELECT a.id, a.status, a.applied_at,
+      `SELECT a.id, a.status, a.applied_at, ${JOURNEY_COLS},
               j.id AS job_id, j.title, j.location, j.salary_range, j.status AS job_status,
               u.company_name, c.name AS category_name
          FROM applications a

@@ -177,10 +177,16 @@ Further admins can be added from the console itself. Verify it with
 ## Inbox and password resets
 
 Both run on this API and database; no email service is involved. **Run `npm run migrate`
-before deploying them**, which adds the `messages`, `password_resets` and `invites` tables and `cvs.is_searchable`.
+before deploying them**, which adds the `messages`, `password_resets`, `invites` and `interviews`
+tables, `cvs.is_searchable` and the extra application statuses.
 
 - **Inbox:** each application is one conversation. The app checks for new messages every
   5 seconds in an open chat and every 30 seconds elsewhere.
+- **Application journey:** Applied, Reviewed, Shortlisted, Interview, then Hired or Not selected.
+  Opening an applicant marks them reviewed. Each step posts an automatic message in the
+  conversation, so the candidate is told in their inbox. Candidates accept an interview, ask for
+  another time or decline; a new time replaces the old one. All of it lives in
+  `jobjob-api/src/utils/journey.js`; check it with `node test-journey.js`.
 - **Forgot password:** requests appear in the admin console under *Password resets*. Create a
   code there and send it to the email address shown, from your own mailbox. Codes work once,
   last 24 hours and lock after 5 wrong tries. Never give a code out over the phone or to a
@@ -223,7 +229,10 @@ sees those once the candidate applies to them.
 | GET | `/api/invites` | candidate | Open invites (marks as seen) |
 | POST | `/api/invites/:id/dismiss` | candidate | Not interested |
 | GET | `/api/employer/submit-box` | employer | Applicants with full CVs |
-| PATCH | `/api/employer/applications/:id/status` | employer | pending/reviewed/shortlisted/rejected |
+| GET | `/api/employer/applications/:id` | employer | One applicant with their CV (marks as reviewed) |
+| PATCH | `/api/employer/applications/:id/status` | employer | reviewed/shortlisted/hired/rejected; tells the candidate |
+| POST | `/api/employer/applications/:id/interviews` | employer | Invite to interview, or change the time |
+| POST | `/api/interviews/:id/reply` | candidate | accepted/new_time/declined |
 | GET | `/api/ads/active?audience=` | public | Live banners (counts an impression) |
 | POST | `/api/ads/:id/click` | public | Counts a click |
 | GET/POST/PATCH/DELETE | `/api/admin/sponsorships` | admin secret | Manage campaigns |

@@ -1,23 +1,53 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, FlatList, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TextInput, FlatList, StyleSheet, KeyboardAvoidingView, Platform, AppState } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api, { apiError } from '../../api/client';
 import useRemoteList from '../../hooks/useRemoteList';
-import { Banner, Button, Empty, IconButton, Loading } from '../../components/UI';
+import { Banner, Button, Empty, IconButton, Loading, Pill } from '../../components/UI';
+import InterviewCard from '../../components/InterviewCard';
 import { ScreenBackground } from '../../components/Brand';
+import { useSession } from '../../session/SessionContext';
 import { useBadges } from '../../session/BadgesContext';
 import { recall } from '../../utils/recordCache';
-import { formatDate } from '../../utils/format';
+import { statusOf } from '../../utils/candidate';
+import { formatDate, formatTime } from '../../utils/format';
 import { colors, layout, radius, spacing } from '../../theme';
 
 const POLL_MS = 5000;
 
 const when = (iso) => {
   const d = new Date(iso);
-  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const time = formatTime(d);
   return d.toDateString() === new Date().toDateString() ? time : `${formatDate(iso)}, ${time}`;
 };
+
+/** "10:30", plus whether the other person has seen it if it is yours. */
+const stamp = (m) => [when(m.created_at), m.mine && (m.read_at ? 'Read' : 'Sent')].filter(Boolean).join(' · ');
+
+/** A step in the application, sent automatically when the employer takes it. */
+function Update({ message: m, thread, onChanged }) {
+  const status = statusOf(m.kind);
+  return (
+    <View style={styles.update}>
+      <View style={styles.updateHead}>
+        <Ionicons name={status.icon} size={18} color={colors.accent} />
+        <Text style={styles.updateTitle}>{status.update}</Text>
+      </View>
+      <Text style={styles.body}>{m.body}</Text>
+      {!!m.interview && (
+        <InterviewCard
+          interview={m.interview}
+          applicationId={thread.application_id}
+          live={thread.application_status === 'interview'}
+          onChanged={onChanged}
+        />
+      )}
+      <Text style={styles.time}>{stamp(m)}</Text>
+    </View>
+  );
+}
 
 /** One conversation. Checks for replies every few seconds while it is open. */
 export default function ChatScreen({ route, navigation }) {
@@ -35,7 +65,8 @@ export default function ChatScreen({ route, navigation }) {
 
   useFocusEffect(
     useCallback(() => {
-      const timer = setInterval(reload, POLL_MS);
+      // Loading marks messages read, so do not do it behind a hidden app or tab.
+      const timer = setInterval(() => AppState.currentState === 'active' && reload(), POLL_MS);
       return () => clearInterval(timer);
     }, [reload])
   );
@@ -67,6 +98,9 @@ export default function ChatScreen({ route, navigation }) {
     }
   }
 
+  const isEmployer = useSession().user?.role === 'employer';
+  const status = statusOf(data?.application_status);
+
   if (!data) {
     return (
       <ScreenBackground>
@@ -97,6 +131,7 @@ export default function ChatScreen({ route, navigation }) {
           <Text style={styles.aboutText} numberOfLines={1}>
             About: {data.job_title}
           </Text>
+          <Pill label={status[isEmployer ? 'employer' : 'candidate']} tone={status.tone} />
         </View>
 
         {data.messages.length === 0 ? (
@@ -115,14 +150,18 @@ export default function ChatScreen({ route, navigation }) {
             keyExtractor={(m) => m.id}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[layout.centered, styles.list]}
-            renderItem={({ item: m }) => (
-              <View style={[styles.bubble, m.mine ? styles.mine : styles.theirs]}>
-                <Text style={[styles.body, m.mine && { color: colors.onNavy }]} selectable>
-                  {m.body}
-                </Text>
-                <Text style={[styles.time, m.mine && { color: colors.onNavyMuted }]}>{when(m.created_at)}</Text>
-              </View>
-            )}
+            renderItem={({ item: m }) =>
+              m.kind !== 'text' ? (
+                <Update message={m} thread={data} onChanged={reload} />
+              ) : (
+                <View style={[styles.bubble, m.mine ? styles.mine : styles.theirs]}>
+                  <Text style={[styles.body, m.mine && { color: colors.onNavy }]} selectable>
+                    {m.body}
+                  </Text>
+                  <Text style={[styles.time, m.mine && { color: colors.onNavyMuted }]}>{stamp(m)}</Text>
+                </View>
+              )
+            }
           />
         )}
 
@@ -159,13 +198,17 @@ export default function ChatScreen({ route, navigation }) {
 
 const styles = StyleSheet.create({
   about: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
     paddingVertical: 10,
     paddingHorizontal: spacing.md,
   },
-  aboutText: { fontSize: 14, color: colors.dim, textAlign: 'center' },
+  aboutText: { flexShrink: 1, fontSize: 14, color: colors.dim, textAlign: 'center' },
   list: { padding: spacing.md, gap: 8 },
   bubble: { maxWidth: '82%', paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.lg, gap: 3 },
   mine: { alignSelf: 'flex-end', backgroundColor: colors.navy, borderBottomRightRadius: 4 },
@@ -176,6 +219,20 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     borderBottomLeftRadius: 4,
   },
+  update: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 480,
+    gap: 8,
+    padding: 14,
+    marginVertical: 4,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+  },
+  updateHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  updateTitle: { fontSize: 15.5, fontWeight: '700', color: colors.textStrong },
   body: { fontSize: 15.5, lineHeight: 22, color: colors.text },
   time: { fontSize: 12, color: colors.muted, alignSelf: 'flex-end' },
   bar: {

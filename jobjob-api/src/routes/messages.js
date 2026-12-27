@@ -21,7 +21,7 @@ const THREADS = `
  WHERE (a.candidate_id = $1 OR j.employer_id = $1)`;
 
 const THREAD_COLS = `
-  a.id AS application_id, a.job_id, j.title AS job_title,
+  a.id AS application_id, a.job_id, a.status AS application_status, j.title AS job_title,
   CASE WHEN a.candidate_id = $1 THEN COALESCE(eu.company_name, eu.full_name) ELSE cu.full_name END AS with_name`;
 
 async function findThread(userId, applicationId) {
@@ -30,7 +30,9 @@ async function findThread(userId, applicationId) {
   return rows[0] || null;
 }
 
-// GET /api/messages — conversations with at least one message, newest first
+// GET /api/messages — conversations with at least one message, newest first.
+// Ones where the user has only sent automatic updates are left out: otherwise
+// every applicant an employer opens would land in their own inbox.
 router.get(
   '/',
   asyncRoute(async (req, res) => {
@@ -42,6 +44,9 @@ router.get(
          JOIN LATERAL (SELECT body, created_at, sender_id FROM messages
                         WHERE application_id = t.application_id
                         ORDER BY created_at DESC LIMIT 1) m ON TRUE
+        WHERE EXISTS (SELECT 1 FROM messages x
+                       WHERE x.application_id = t.application_id
+                         AND (x.sender_id <> $1 OR x.kind IN ('text', 'interview')))
         ORDER BY m.created_at DESC
         LIMIT 200`,
       [req.user.id]
@@ -81,9 +86,10 @@ router.get(
     if (!thread) return res.status(404).json({ error: 'Conversation not found.' });
 
     const { rows } = await query(
-      `SELECT id, body, created_at, read_at, sender_id = $2 AS mine
-         FROM messages WHERE application_id = $1
-        ORDER BY created_at DESC LIMIT 200`,
+      `SELECT m.id, m.body, m.kind, m.created_at, m.read_at, m.sender_id = $2 AS mine, to_jsonb(i) AS interview
+         FROM messages m LEFT JOIN interviews i ON i.id = m.interview_id
+        WHERE m.application_id = $1
+        ORDER BY m.created_at DESC LIMIT 200`,
       [thread.application_id, req.user.id]
     );
     await query(
@@ -108,7 +114,7 @@ router.post(
 
     const { rows } = await query(
       `INSERT INTO messages (application_id, sender_id, body) VALUES ($1, $2, $3)
-       RETURNING id, body, created_at, read_at, TRUE AS mine`,
+       RETURNING id, body, kind, created_at, read_at, TRUE AS mine`,
       [thread.application_id, req.user.id, body]
     );
     res.status(201).json(rows[0]);

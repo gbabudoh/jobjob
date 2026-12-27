@@ -20,6 +20,7 @@ const socialRoutes = require('./src/routes/social');
 const passwordRoutes = require('./src/routes/passwords');
 const messageRoutes = require('./src/routes/messages');
 const inviteRoutes = require('./src/routes/invites');
+const interviewRoutes = require('./src/routes/interviews');
 const adsRoutes = require('./src/routes/ads');
 const adminRoutes = require('./src/routes/admin');
 const categoryRoutes = require('./src/routes/categories');
@@ -95,6 +96,7 @@ app.use('/api/auth', socialRoutes); // google / apple sign-in
 app.use('/api/auth', passwordRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/invites', inviteRoutes);
+app.use('/api/interviews', interviewRoutes);
 app.use('/api/ads', adsRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/categories', categoryRoutes);

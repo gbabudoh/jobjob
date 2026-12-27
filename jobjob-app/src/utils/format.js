@@ -7,6 +7,14 @@ export function formatDate(value) {
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "Mon 28 Dec", in the device's own time zone. Takes a Date. */
+export const formatDay = (d) => `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+
+/** "09:30", in the device's own time zone. Takes a Date. */
+export const formatTime = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
 /** "Today", "Yesterday", "5d ago", then a plain date. */
 export function timeAgo(value) {
   const time = value ? new Date(value).getTime() : NaN;
