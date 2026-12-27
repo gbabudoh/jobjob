@@ -101,46 +101,132 @@ router.get(
 // ===============================================================
 // OVERVIEW — the dashboard landing numbers
 // ===============================================================
+const RANGES = [7, 30, 90];
+const week = (col) => `${col} > now() - INTERVAL '7 days'`;
+const weekBefore = (col) =>
+  `${col} > now() - INTERVAL '14 days' AND ${col} <= now() - INTERVAL '7 days'`;
+const ukDay = (col) => `(${col} AT TIME ZONE 'Europe/London')::date`;
+
 router.get(
   '/overview',
-  asyncRoute(async (_req, res) => {
+  asyncRoute(async (req, res) => {
+    const days = RANGES.includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+
     const totals = await query(`
-      SELECT
-        (SELECT COUNT(*)::int FROM users WHERE role = 'candidate')                       AS candidates,
-        (SELECT COUNT(*)::int FROM users WHERE role = 'employer')                        AS employers,
-        (SELECT COUNT(*)::int FROM users WHERE role = 'admin')                           AS admins,
-        (SELECT COUNT(*)::int FROM users WHERE status = 'suspended')                     AS suspended,
-        (SELECT COUNT(*)::int FROM users WHERE created_at > NOW() - INTERVAL '7 days')   AS signups_7d,
-        (SELECT COUNT(*)::int FROM jobs  WHERE status = 'active' AND expires_at >  now()) AS active_jobs,
-        (SELECT COUNT(*)::int FROM jobs  WHERE status = 'active' AND expires_at <= now()) AS expired_jobs,
-        (SELECT COUNT(*)::int FROM jobs  WHERE status = 'closed')                        AS closed_jobs,
-        (SELECT COUNT(*)::int FROM applications)                                         AS applications,
-        (SELECT COUNT(*)::int FROM applications WHERE applied_at > NOW() - INTERVAL '7 days') AS applications_7d,
-        (SELECT COUNT(*)::int FROM cvs)                                                  AS cvs,
-        (SELECT COUNT(*)::int FROM sponsorships
-           WHERE is_active AND NOW() BETWEEN start_date AND end_date)                    AS live_campaigns,
-        (SELECT COALESCE(SUM(impressions), 0)::bigint FROM sponsorships)                 AS impressions,
-        (SELECT COALESCE(SUM(clicks), 0)::bigint FROM sponsorships)                      AS clicks
+      SELECT u.*, j.*, a.*, s.*, r.*, p.*,
+             (SELECT COUNT(*)::int FROM cvs) AS cvs
+        FROM (SELECT
+                COUNT(*) FILTER (WHERE role = 'candidate')::int AS candidates,
+                COUNT(*) FILTER (WHERE role = 'candidate' AND ${week('created_at')})::int AS candidates_7d,
+                COUNT(*) FILTER (WHERE role = 'candidate' AND ${weekBefore('created_at')})::int AS candidates_prev,
+                COUNT(*) FILTER (WHERE role = 'employer')::int AS employers,
+                COUNT(*) FILTER (WHERE role = 'employer' AND ${week('created_at')})::int AS employers_7d,
+                COUNT(*) FILTER (WHERE role = 'employer' AND ${weekBefore('created_at')})::int AS employers_prev,
+                COUNT(*) FILTER (WHERE role = 'admin')::int AS admins,
+                COUNT(*) FILTER (WHERE status = 'suspended' AND role = 'candidate')::int AS suspended_candidates,
+                COUNT(*) FILTER (WHERE status = 'suspended' AND role = 'employer')::int AS suspended_employers,
+                COUNT(*) FILTER (WHERE status = 'suspended' AND role = 'admin')::int AS suspended_admins
+                FROM users) u,
+             (SELECT
+                COUNT(*) FILTER (WHERE status = 'active' AND expires_at > now())::int AS active_jobs,
+                COUNT(DISTINCT employer_id) FILTER (WHERE status = 'active' AND expires_at > now())::int AS employers_hiring,
+                COUNT(*) FILTER (WHERE status = 'active' AND expires_at <= now())::int AS expired_jobs,
+                COUNT(*) FILTER (WHERE status = 'closed')::int AS closed_jobs,
+                COUNT(*) FILTER (WHERE ${week('created_at')})::int AS jobs_7d,
+                COUNT(*) FILTER (WHERE ${weekBefore('created_at')})::int AS jobs_prev
+                FROM jobs) j,
+             (SELECT
+                COUNT(*)::int AS applications,
+                COUNT(*) FILTER (WHERE ${week('applied_at')})::int AS applications_7d,
+                COUNT(*) FILTER (WHERE ${weekBefore('applied_at')})::int AS applications_prev
+                FROM applications) a,
+             (SELECT
+                COUNT(*) FILTER (WHERE is_active AND now() BETWEEN start_date AND end_date)::int AS live_campaigns,
+                COALESCE(SUM(impressions), 0)::bigint AS impressions,
+                COALESCE(SUM(clicks), 0)::bigint AS clicks
+                FROM sponsorships) s,
+             (SELECT COUNT(*)::int AS open_reports FROM reports WHERE closed_at IS NULL) r,
+             (SELECT COUNT(*)::int AS resets_waiting FROM password_resets WHERE code_hash IS NULL) p
     `);
 
-    // 14-day activity series for the dashboard chart.
-    const series = await query(`
-      WITH days AS (
-        SELECT generate_series(CURRENT_DATE - INTERVAL '13 days', CURRENT_DATE, INTERVAL '1 day')::date AS day
-      )
-      SELECT d.day,
-             (SELECT COUNT(*)::int FROM users u WHERE u.created_at::date = d.day)        AS signups,
-             (SELECT COUNT(*)::int FROM jobs j WHERE j.created_at::date = d.day)         AS jobs,
-             (SELECT COUNT(*)::int FROM applications a WHERE a.applied_at::date = d.day) AS applications
-        FROM days d ORDER BY d.day
-    `);
+    // One row per UK calendar day, quiet days included.
+    const series = await query(
+      `WITH today AS (SELECT ${ukDay('now()')} AS d),
+       events AS (
+         SELECT ${ukDay('created_at')} AS d, 'signup' AS kind FROM users
+          WHERE role <> 'admin' AND created_at > now() - make_interval(days => $1::int + 1)
+         UNION ALL
+         SELECT ${ukDay('created_at')}, 'job' FROM jobs
+          WHERE created_at > now() - make_interval(days => $1::int + 1)
+         UNION ALL
+         SELECT ${ukDay('applied_at')}, 'application' FROM applications
+          WHERE applied_at > now() - make_interval(days => $1::int + 1)
+       )
+       SELECT to_char(g.day, 'YYYY-MM-DD') AS day,
+              COUNT(*) FILTER (WHERE e.kind = 'signup')::int      AS signups,
+              COUNT(*) FILTER (WHERE e.kind = 'job')::int         AS jobs,
+              COUNT(*) FILTER (WHERE e.kind = 'application')::int AS applications
+         FROM today
+        CROSS JOIN LATERAL generate_series(today.d - ($1::int - 1), today.d, INTERVAL '1 day') AS g(day)
+         LEFT JOIN events e ON e.d = g.day::date
+        GROUP BY g.day ORDER BY g.day`,
+      [days]
+    );
+
+    const stages = await query('SELECT status, COUNT(*)::int AS n FROM applications GROUP BY status');
 
     const recent = await query(`
-      SELECT id, full_name, email, role, status, created_at
-        FROM users ORDER BY created_at DESC LIMIT 6
+      SELECT * FROM (
+        (SELECT 'signup' AS kind, id AS user_id, NULL::uuid AS job_id, role,
+                full_name AS who, company_name AS company, NULL AS job_title, created_at AS at
+           FROM users WHERE role <> 'admin' ORDER BY created_at DESC LIMIT 8)
+        UNION ALL
+        (SELECT 'job', u.id, j.id, u.role, u.full_name, u.company_name, j.title, j.created_at
+           FROM jobs j JOIN users u ON u.id = j.employer_id ORDER BY j.created_at DESC LIMIT 8)
+        UNION ALL
+        (SELECT 'application', c.id, j.id, c.role, c.full_name, e.company_name, j.title, a.applied_at
+           FROM applications a
+           JOIN users c ON c.id = a.candidate_id
+           JOIN jobs j  ON j.id = a.job_id
+           JOIN users e ON e.id = j.employer_id ORDER BY a.applied_at DESC LIMIT 8)
+      ) x ORDER BY at DESC LIMIT 8
     `);
 
-    res.json({ totals: totals.rows[0], series: series.rows, recent_users: recent.rows });
+    res.json({
+      totals: totals.rows[0],
+      days,
+      series: series.rows,
+      stages: Object.fromEntries(stages.rows.map((s) => [s.status, s.n])),
+      recent: recent.rows,
+    });
+  })
+);
+
+// ===============================================================
+// SEARCH — any person or job, from the top bar
+// ===============================================================
+router.get(
+  '/search',
+  asyncRoute(async (req, res) => {
+    const q = String(req.query.q || '').trim().slice(0, 100);
+    if (q.length < 2) return res.json({ people: [], jobs: [] });
+
+    // % and _ are ordinary characters here, not wildcards.
+    const like = [`%${q.replace(/[\\%_]/g, '\\$&')}%`];
+    const people = await query(
+      `SELECT id, full_name, email, role, company_name, status FROM users
+        WHERE full_name ILIKE $1 OR email ILIKE $1 OR company_name ILIKE $1
+        ORDER BY created_at DESC LIMIT 6`,
+      like
+    );
+    const jobs = await query(
+      `SELECT j.id, j.title, j.location, COALESCE(u.company_name, u.full_name) AS company
+         FROM jobs j JOIN users u ON u.id = j.employer_id
+        WHERE j.title ILIKE $1 OR j.location ILIKE $1 OR u.company_name ILIKE $1
+        ORDER BY j.created_at DESC LIMIT 6`,
+      like
+    );
+    res.json({ people: people.rows, jobs: jobs.rows });
   })
 );
 
@@ -199,7 +285,8 @@ router.get(
 
     const cv = await query('SELECT * FROM cvs WHERE candidate_id = $1', [req.params.id]);
     const jobs = await query(
-      `SELECT j.id, j.title, j.location, j.status, j.created_at,
+      `SELECT j.id, j.title, j.location, j.status, j.created_at, j.taken_down,
+              CASE WHEN j.status = 'active' AND j.expires_at <= now() THEN 'expired' END AS lifecycle,
               (SELECT COUNT(*)::int FROM applications a WHERE a.job_id = j.id) AS application_count
          FROM jobs j WHERE j.employer_id = $1 ORDER BY j.created_at DESC`,
       [req.params.id]
@@ -359,6 +446,10 @@ router.get(
     const params = [];
     const where = [];
 
+    if (isUuid(req.query.id)) {
+      params.push(req.query.id);
+      where.push(`j.id = $${params.length}`);
+    }
     if (status === 'expired') {
       where.push("j.status = 'active' AND j.expires_at <= now()");
     } else if (status === 'active') {
@@ -448,19 +539,26 @@ router.delete(
 // ===============================================================
 // APPLICATIONS — read-only, for support
 // ===============================================================
+const STAGES = ['pending', 'reviewed', 'shortlisted', 'interview', 'hired', 'rejected'];
+
 router.get(
   '/applications',
   asyncRoute(async (req, res) => {
-    const { search } = req.query;
+    const { search, status } = req.query;
     const { limit, offset } = paging(req);
 
     const params = [];
-    let clause = '';
+    const where = [];
+    if (STAGES.includes(status)) {
+      params.push(status);
+      where.push(`a.status = $${params.length}`);
+    }
     if (search && String(search).trim()) {
       params.push(`%${String(search).trim()}%`);
       const p = `$${params.length}`;
-      clause = `WHERE (c.full_name ILIKE ${p} OR c.email ILIKE ${p} OR j.title ILIKE ${p} OR e.company_name ILIKE ${p})`;
+      where.push(`(c.full_name ILIKE ${p} OR c.email ILIKE ${p} OR j.title ILIKE ${p} OR e.company_name ILIKE ${p})`);
     }
+    const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
     const total = await query(
       `SELECT COUNT(*)::int n FROM applications a

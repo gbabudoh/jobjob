@@ -6,15 +6,40 @@
 <meta name="robots" content="noindex, nofollow" />
 <meta name="color-scheme" content="light" />
 <title>JOBJOB — Admin Console</title>
+<link rel="icon" href="favicon.svg" />
 <link rel="stylesheet" href="css/admin.css" />
 </head>
 <body>
+
+<!-- One icon set, used as <svg class="ico"><use href="#i-name"/></svg> -->
+<svg hidden xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></symbol>
+  <symbol id="i-building" viewBox="0 0 24 24"><path d="M4 21V4h10v17M14 9h6v12M2 21h20M8 8h2M8 12h2M8 16h2M17 13h0M17 17h0"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.4 8 8 9 4.6-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l3 3"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4h13l-2.5 4.5L18 13H5"/></symbol>
+  <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V4h6v3M3 13h18"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.7 6.3.8-4.6 4.3 1.2 6.2-5.6-3.1L6.4 20l1.2-6.2L3 9.5l6.3-.8z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L3 10M3 4v6h6M4 13a8 8 0 0 0 14 4l3-3M21 20v-6h-6"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H4v16h6M15 8l4 4-4 4M19 12H9"/></symbol>
+</svg>
+
 
 <!-- ============================ LOGIN ============================ -->
 <div class="login" id="loginView">
   <form class="login-card" id="loginForm">
     <div class="logo-plate">JOB<span>JOB</span></div>
-    <div class="login-sub">Administration console</div>
+    <div class="login-sub">Admin console</div>
 
     <div id="loginAlert"></div>
 
@@ -39,51 +64,58 @@
 <!-- ============================ SHELL ============================ -->
 <div class="shell" id="appView" hidden>
 
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar">
     <div class="sidebar-brand">
-      <div class="logo-plate sm">JOB<span>JOB</span></div>
+      <a class="wordmark" href="#/dashboard" aria-label="JOBJOB dashboard">JOB<span>JOB</span></a>
+      <span class="wordmark-tag">Admin</span>
+      <button class="icon-btn on-dark menu-close" id="menuClose" type="button" aria-label="Close menu"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
 
-    <nav class="nav" id="nav">
-      <div class="nav-label">Overview</div>
-      <a class="nav-item" href="#/dashboard"><span class="nav-ico">▣</span> Dashboard</a>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a class="nav-item" href="#/dashboard"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg><span>Dashboard</span></a>
+
+      <div class="nav-label">Needs action</div>
+      <a class="nav-item" href="#/reports"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg><span>Reports</span><span class="nav-count due" id="cntReports"></span></a>
+      <a class="nav-item" href="#/resets"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg><span>Password resets</span><span class="nav-count due" id="cntResets"></span></a>
 
       <div class="nav-label">People</div>
-      <a class="nav-item" href="#/candidates"><span class="nav-ico">◉</span> Candidates <span class="nav-count" id="cntCandidates"></span></a>
-      <a class="nav-item" href="#/employers"><span class="nav-ico">◈</span> Employers <span class="nav-count" id="cntEmployers"></span></a>
-      <a class="nav-item" href="#/admins"><span class="nav-ico">✦</span> Admins <span class="nav-count" id="cntAdmins"></span></a>
+      <a class="nav-item" href="#/candidates"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span>Candidates</span><span class="nav-count" id="cntCandidates"></span></a>
+      <a class="nav-item" href="#/employers"><svg class="ico" aria-hidden="true"><use href="#i-building"/></svg><span>Employers</span><span class="nav-count" id="cntEmployers"></span></a>
+      <a class="nav-item" href="#/admins"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg><span>Admins</span><span class="nav-count" id="cntAdmins"></span></a>
 
-      <a class="nav-item" href="#/resets"><span class="nav-ico">⚿</span> Password resets <span class="nav-count" id="cntResets"></span></a>
+      <div class="nav-label">Jobs</div>
+      <a class="nav-item" href="#/jobs"><svg class="ico" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Job listings</span><span class="nav-count" id="cntJobs"></span></a>
+      <a class="nav-item" href="#/applications"><svg class="ico" aria-hidden="true"><use href="#i-file"/></svg><span>Applications</span><span class="nav-count" id="cntApps"></span></a>
 
-      <a class="nav-item" href="#/reports"><span class="nav-ico">⚑</span> Reports <span class="nav-count" id="cntReports"></span></a>
-
-      <div class="nav-label">Marketplace</div>
-      <a class="nav-item" href="#/jobs"><span class="nav-ico">▤</span> Job listings <span class="nav-count" id="cntJobs"></span></a>
-      <a class="nav-item" href="#/applications"><span class="nav-ico">↻</span> Applications <span class="nav-count" id="cntApps"></span></a>
-
-      <div class="nav-label">Revenue</div>
-      <a class="nav-item" href="#/sponsorships"><span class="nav-ico">★</span> Sponsorships <span class="nav-count" id="cntAds"></span></a>
-
-      <div class="nav-label">System</div>
-      <a class="nav-item" href="#/audit"><span class="nav-ico">≡</span> Audit log</a>
+      <div class="nav-label">Business</div>
+      <a class="nav-item" href="#/sponsorships"><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg><span>Sponsorships</span><span class="nav-count" id="cntAds"></span></a>
+      <a class="nav-item" href="#/audit"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg><span>Audit log</span></a>
     </nav>
 
-    <div class="sidebar-foot">
-      JOBJOB Admin v1.0<br />
-      <span id="envLabel" class="muted"></span>
-    </div>
+    <div class="sidebar-foot" id="envLabel"></div>
   </aside>
+  <div class="menu-scrim" id="menuScrim"></div>
 
   <div class="main">
     <header class="topbar">
-      <div class="crumb" id="crumb"></div>
+      <button class="icon-btn menu-open" id="menuOpen" type="button" aria-label="Open menu"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+
+      <div class="finder" id="finder">
+        <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="finderInput" type="search" autocomplete="off" spellcheck="false"
+               placeholder="Find a person or job" aria-label="Find a person or job"
+               role="combobox" aria-expanded="false" aria-controls="finderList" />
+        <kbd>Ctrl K</kbd>
+        <div class="finder-list" id="finderList" role="listbox" aria-label="Search results" hidden></div>
+      </div>
+
       <div class="topbar-right">
+        <div class="avatar" id="meInitial" aria-hidden="true"></div>
         <div class="whoami">
           <b id="meName"></b>
           <span id="meEmail"></span>
         </div>
-        <div class="avatar" id="meInitial"></div>
-        <button class="btn btn-ghost btn-sm" id="logoutBtn" type="button">Sign out</button>
+        <button class="btn btn-ghost btn-sm" id="logoutBtn" type="button" aria-label="Sign out"><svg class="ico" aria-hidden="true"><use href="#i-out"/></svg><span>Sign out</span></button>
       </div>
     </header>
 
@@ -93,19 +125,35 @@
 
 <!-- ============================ DRAWER ============================ -->
 <div class="scrim" id="scrim"></div>
-<aside class="drawer" id="drawer">
+<aside class="drawer" id="drawer" role="dialog" aria-labelledby="drawerTitle">
   <div class="drawer-head">
     <div>
       <div class="drawer-title" id="drawerTitle"></div>
       <div class="drawer-sub" id="drawerSub"></div>
     </div>
-    <button class="drawer-close" id="drawerClose" type="button" aria-label="Close">&times;</button>
+    <button class="icon-btn" id="drawerClose" type="button" aria-label="Close"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <div class="drawer-body" id="drawerBody"></div>
   <div class="drawer-foot" id="drawerFoot"></div>
 </aside>
 
-<div class="toasts" id="toasts"></div>
+<!-- ============================ QUESTION ============================ -->
+<dialog class="ask" id="ask" aria-labelledby="askTitle">
+  <form method="dialog" id="askForm">
+    <h2 id="askTitle"></h2>
+    <p id="askText"></p>
+    <div class="field" id="askField" hidden>
+      <label for="askInput" id="askLabel"></label>
+      <input id="askInput" maxlength="300" autocomplete="off" />
+    </div>
+    <div class="ask-foot">
+      <button class="btn btn-ghost" id="askNo" type="button">Cancel</button>
+      <button class="btn" id="askYes" type="submit"></button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toasts" id="toasts" role="status"></div>
 
 <script src="js/admin.js"></script>
 </body>

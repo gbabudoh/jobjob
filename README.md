@@ -164,7 +164,9 @@ Developer steps.
 
 A separate web back office at `/admin`: dashboard, candidate/employer/admin
 directories, per-employer listing caps, job moderation, applications, sponsorship
-campaigns and an audit log. Create the first admin with:
+campaigns and an audit log. The dashboard shows what needs attention, this week against
+last, daily activity (7, 30 or 90 UK days) and where every application is. *Find a person
+or job* (Ctrl K) works on every page. Create the first admin with:
 
 ```bash
 cd jobjob-api
@@ -172,7 +174,7 @@ ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-strong-password' ADMIN_NAME='Your 
 ```
 
 Further admins can be added from the console itself. Verify it with
-`bash test-admin.sh` (38 checks).
+`bash test-admin.sh` (45 checks).
 
 ## Inbox and password resets
 
