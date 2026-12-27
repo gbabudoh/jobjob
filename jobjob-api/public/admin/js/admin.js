@@ -225,6 +225,7 @@
     '/employers':    { title: 'Employers',    sub: 'Everyone hiring, and their listing caps', render: function () { viewUsers('employer'); } },
     '/admins':       { title: 'Admins',       sub: 'Staff with access to this console',       render: function () { viewUsers('admin'); } },
     '/resets':       { title: 'Password resets', sub: 'People who cannot sign in',              render: viewResets },
+    '/reports':      { title: 'Reports',      sub: 'People reported from a conversation',     render: viewReports },
     '/jobs':         { title: 'Job listings', sub: 'Moderate everything posted',              render: viewJobs },
     '/applications': { title: 'Applications', sub: 'Who applied to what',                     render: viewApplications },
     '/sponsorships': { title: 'Sponsorships', sub: 'Paid banner campaigns and performance',   render: viewSponsorships },
@@ -985,6 +986,115 @@
   }
 
   /* ===========================================================
+     REPORTS
+     =========================================================== */
+  var REASONS = {
+    scam: 'Scam or asking for money',
+    abuse: 'Abuse or harassment',
+    spam: 'Spam',
+    fake: 'Fake job or person',
+    other: 'Something else'
+  };
+
+  function countReports(rows) {
+    var open = rows.filter(function (r) { return !r.closed_at; }).length;
+    $('cntReports').textContent = open ? num(open) : '';
+  }
+
+  function outcomeBadge(r) {
+    if (!r.closed_at) return '<span class="badge warn">Open</span>';
+    return r.outcome === 'action'
+      ? '<span class="badge ok">Action taken</span>'
+      : '<span class="badge off">No action</span>';
+  }
+
+  function viewReports() {
+    $('pageBody').innerHTML =
+      '<div class="panel"><table><thead><tr><th>Reported</th><th>Role</th><th>Reason</th><th>Reported by</th><th>When</th><th>Status</th><th></th></tr></thead>' +
+      '<tbody id="rows">' + loadingRows(7, 4) + '</tbody></table></div>';
+
+    var rowsEl = $('rows');
+    api('/reports').then(function (rows) {
+      countReports(rows);
+      if (!rows.length) {
+        rowsEl.innerHTML = '<tr><td colspan="7">' +
+          empty('⚑', 'No reports', 'When someone reports a person from a conversation in the app, it appears here.') + '</td></tr>';
+        return;
+      }
+      rowsEl.innerHTML = rows.map(function (r) {
+        var sub = [r.reported_company, r.times_reported > 1 ? 'Reported ' + num(r.times_reported) + ' times' : '',
+          r.reported_status === 'suspended' ? 'Suspended' : ''].filter(Boolean).join(' · ');
+        return '<tr><td><div class="cell-main">' + esc(r.reported_name) + '</div><div class="cell-sub">' + esc(sub) + '</div></td>' +
+          '<td>' + rolePill(r.reported_role) + '</td>' +
+          '<td>' + esc(REASONS[r.reason] || r.reason) + '</td>' +
+          '<td>' + esc(r.reporter_name) + '</td>' +
+          '<td class="muted">' + ago(r.created_at) + '</td>' +
+          '<td>' + outcomeBadge(r) + '</td>' +
+          '<td class="num"><button class="btn btn-sm" data-report="' + esc(r.id) + '">Open</button></td></tr>';
+      }).join('');
+
+      on('[data-report]', 'click', function (e) {
+        api('/reports/' + e.currentTarget.getAttribute('data-report')).then(openReport)
+          .catch(function (err) { toast(err.message, true); });
+      });
+    }).catch(function (err) {
+      rowsEl.innerHTML = '<tr><td colspan="7"><div class="alert error">' + esc(err.message) + '</div></td></tr>';
+    });
+  }
+
+  function openReport(r) {
+    var suspended = r.reported_status === 'suspended';
+    var names = { reporter: r.reporter_name, reported: r.reported_name };
+    var body =
+      '<dl class="dl">' +
+      dd('Status', outcomeBadge(r)) +
+      dd('Reason', esc(REASONS[r.reason] || r.reason)) +
+      dd('Reported', esc(r.reported_name) + '<br><span class="muted">' + esc(r.reported_email) + '</span>' +
+        (suspended ? ' <span class="badge danger">Suspended</span>' : '')) +
+      dd('Reported by', esc(r.reporter_name) + '<br><span class="muted">' + esc(r.reporter_email) + '</span>') +
+      dd('Job listing', esc(r.job_title || '—')) +
+      dd('When', fmtDateTime(r.created_at)) +
+      '</dl>' +
+      (r.note ? '<div class="section-label">What they said</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(r.note) + '</p>' : '') +
+      '<div class="section-label">Messages when it was reported</div>' +
+      (r.messages.length ? r.messages.map(function (m) {
+        return '<div class="mini-row"><div style="min-width:0"><div class="cell-sub">' + esc(names[m.from]) +
+          (m.kind === 'text' ? '' : ' (automatic update)') + ' · ' + fmtDateTime(m.created_at) + '</div>' +
+          '<div style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(m.body) + '</div></div></div>';
+      }).join('') : '<p class="muted">There were no messages.</p>');
+
+    var foot = r.closed_at ? '' :
+      (suspended ? '' : '<button class="btn btn-warn" id="reportSuspend">Suspend account</button>') +
+      '<button class="btn" id="reportAction">Close: action taken</button>' +
+      '<button class="btn btn-ghost" id="reportNone">Close: no action</button>';
+    openDrawer('Report', r.reported_name, body, foot);
+    if (r.closed_at) return;
+
+    function close(outcome, message) {
+      return api('/reports/' + r.id, { method: 'PATCH', body: { outcome: outcome } }).then(function () {
+        toast(message);
+        closeDrawer();
+        if (currentRoute() === '/reports') viewReports();
+      });
+    }
+    function failed(err) { toast(err.message, true); }
+
+    if ($('reportSuspend')) {
+      $('reportSuspend').addEventListener('click', function () {
+        var reason = window.prompt('Reason for suspending ' + r.reported_name +
+          '? They are signed out' + (r.reported_role === 'employer' ? ' and their roles are hidden' : '') +
+          '. (recorded in the audit log)', REASONS[r.reason]);
+        if (reason === null) return;
+        api('/users/' + r.reported_id, { method: 'PATCH', body: { status: 'suspended', suspension_reason: reason } })
+          .then(function () { return close('action', 'Account suspended and report closed'); })
+          .catch(failed);
+      });
+    }
+    $('reportAction').addEventListener('click', function () { close('action', 'Report closed').catch(failed); });
+    $('reportNone').addEventListener('click', function () { close('no_action', 'Report closed').catch(failed); });
+  }
+
+  /* ===========================================================
      BOOT
      =========================================================== */
   function updateCounts(t) {
@@ -1010,6 +1120,7 @@
 
     api('/overview').then(function (d) { updateCounts(d.totals); }).catch(function () {});
     api('/password-resets').then(countResets).catch(function () {});
+    api('/reports').then(countReports).catch(function () {});
   }
 
   // Restore an existing session on refresh.

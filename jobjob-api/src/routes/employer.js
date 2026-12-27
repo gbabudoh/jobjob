@@ -8,6 +8,7 @@ const { LISTING_DAYS, liveClause, freshExpiry } = require('../utils/listing');
 const { advance, JOURNEY_COLS } = require('../utils/journey');
 const { readInterview } = require('../utils/interview');
 const { pushTo } = require('../utils/push');
+const { hasBlocked, isBlocked, blockState, BLOCKED } = require('../utils/blocks');
 
 const getStripe = () => {
   const key = process.env.STRIPE_SECRET_KEY;
@@ -24,8 +25,8 @@ router.get(
   asyncRoute(async (req, res) => {
     const q = (req.query.search || '').trim();
     const location = (req.query.location || '').trim();
-    const params = [];
-    const where = ["u.role = 'candidate'", "u.status = 'active'", 'c.is_searchable'];
+    const params = [req.user.id];
+    const where = ["u.role = 'candidate'", "u.status = 'active'", 'c.is_searchable', `NOT ${isBlocked('$1', 'u.id')}`];
 
     if (q) {
       params.push(`%${q}%`);
@@ -54,13 +55,15 @@ router.get(
   })
 );
 
-const findCandidate = async (id) => {
+/** A candidate this employer may see through search. */
+const findCandidate = async (id, employerId) => {
   if (!isUuid(id)) return null;
   const { rows } = await query(
     `SELECT u.id, u.full_name, c.location, c.summary, c.experience, c.education, c.skills
        FROM users u JOIN cvs c ON c.candidate_id = u.id
-      WHERE u.id = $1 AND u.role = 'candidate' AND u.status = 'active' AND c.is_searchable`,
-    [id]
+      WHERE u.id = $1 AND u.role = 'candidate' AND u.status = 'active' AND c.is_searchable
+        AND NOT ${isBlocked('u.id', '$2')}`,
+    [id, employerId]
   );
   return rows[0] || null;
 };
@@ -69,7 +72,7 @@ const findCandidate = async (id) => {
 router.get(
   '/candidates/:id',
   asyncRoute(async (req, res) => {
-    const candidate = await findCandidate(req.params.id);
+    const candidate = await findCandidate(req.params.id, req.user.id);
     if (!candidate) return res.status(404).json({ error: 'This candidate is no longer available.' });
 
     const { rows: roles } = await query(
@@ -90,7 +93,7 @@ router.get(
 router.post(
   '/candidates/:id/invites',
   asyncRoute(async (req, res) => {
-    const candidate = await findCandidate(req.params.id);
+    const candidate = await findCandidate(req.params.id, req.user.id);
     if (!candidate) return res.status(404).json({ error: 'This candidate is no longer available.' });
 
     const jobId = req.body.job_id;
@@ -338,6 +341,9 @@ router.delete(
   })
 );
 
+/** Contact details are withheld from an employer the candidate has blocked. */
+const contact = (column) => `CASE WHEN NOT ${hasBlocked('u.id', 'j.employer_id')} THEN ${column} END`;
+
 // GET /api/employer/jobs/:id/applications — applicants for one role, with their CV
 router.get(
   '/jobs/:id/applications',
@@ -348,9 +354,9 @@ router.get(
               a.applied_at,
               u.id        AS candidate_id,
               u.full_name AS candidate_name,
-              u.email     AS candidate_email,
+              ${contact('u.email')} AS candidate_email,
               json_build_object(
-                'phone', c.phone,
+                'phone', ${contact('c.phone')},
                 'location', c.location,
                 'summary', c.summary,
                 'experience', COALESCE(c.experience, '[]'::jsonb),
@@ -373,8 +379,9 @@ router.get(
 const APPLICANT_COLS = `
   a.id AS application_id, a.status AS application_status, a.applied_at,
   j.id AS job_id, j.title AS job_title,
-  u.id AS candidate_id, u.full_name AS candidate_name, u.email AS candidate_email,
-  c.phone, c.location, c.summary, c.experience, c.education, c.skills, c.updated_at AS cv_updated_at`;
+  u.id AS candidate_id, u.full_name AS candidate_name,
+  ${contact('u.email')} AS candidate_email, ${contact('c.phone')} AS phone,
+  c.location, c.summary, c.experience, c.education, c.skills, c.updated_at AS cv_updated_at`;
 
 const APPLICANTS = `
   FROM applications a
@@ -400,7 +407,7 @@ async function take(req, to, interview) {
   const target = { applicationId: req.params.id, employerId: req.user.id, to, interview };
   if (!isUuid(target.applicationId)) return null;
   const out = await withTransaction((client) => advance(client, target));
-  if (out?.changed) pushTo(out.candidateId, to, target.applicationId);
+  if (out?.notify) pushTo(out.notify, to, target.applicationId);
   return out;
 }
 
@@ -411,7 +418,7 @@ router.get(
   asyncRoute(async (req, res) => {
     if (!(await take(req, 'reviewed'))) return res.status(404).json({ error: 'Application not found.' });
     const { rows } = await query(
-      `SELECT ${APPLICANT_COLS}, ${JOURNEY_COLS} ${APPLICANTS} AND a.id = $2`,
+      `SELECT ${APPLICANT_COLS}, ${JOURNEY_COLS}, ${blockState('$1', 'u.id')} AS blocked ${APPLICANTS} AND a.id = $2`,
       [req.user.id, req.params.id]
     );
     res.json(rows[0]);
@@ -422,6 +429,7 @@ router.get(
 async function step(req, res, to, interview) {
   const out = await take(req, to, interview);
   if (!out) return res.status(404).json({ error: 'Application not found.' });
+  if (out.blocked) return res.status(403).json(BLOCKED);
   if (out.status !== to) {
     return res.status(409).json({ error: 'This application has already moved on. Refresh to see where it is.' });
   }

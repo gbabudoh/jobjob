@@ -90,20 +90,22 @@ export default function CandidateProfileScreen({ route, navigation }) {
           </View>
           {!!applicationId && (
             <Button
-              title="Message"
+              title={c.blocked ? 'See conversation' : 'Message'}
               icon="chatbubble-outline"
               onPress={() => navigation.navigate('Chat', { applicationId })}
             />
           )}
           {applicationId ? (
-            <View style={styles.row}>
-              <Button
-                title="Email"
-                icon="mail-outline"
-                variant="ghost"
-                onPress={() => Linking.openURL(`mailto:${c.email}`)}
-                style={styles.small}
-              />
+            <View style={[styles.row, !c.email && !c.phone && { display: 'none' }]}>
+              {!!c.email && (
+                <Button
+                  title="Email"
+                  icon="mail-outline"
+                  variant="ghost"
+                  onPress={() => Linking.openURL(`mailto:${c.email}`)}
+                  style={styles.small}
+                />
+              )}
               {!!c.phone && (
                 <Button
                   title="Call"

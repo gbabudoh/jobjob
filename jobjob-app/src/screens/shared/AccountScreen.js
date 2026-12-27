@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import api, { apiError } from '../../api/client';
 import { Avatar, Button, Card, Pill, Section } from '../../components/UI';
+import BlockedPeople from '../../components/BlockedPeople';
 import NotificationSettings from '../../components/NotificationSettings';
 import { ScreenBackground } from '../../components/Brand';
 import { useSession } from '../../session/SessionContext';
@@ -54,6 +55,7 @@ export default function AccountScreen() {
         </Card>
 
         <NotificationSettings />
+        <BlockedPeople />
 
         <Section title="What it costs">
           <Text style={styles.body}>

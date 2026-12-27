@@ -5,6 +5,7 @@ const { check, asyncRoute } = require('../utils/validate');
 const { getPlace, matchPlace, labelOf, isRemote } = require('../utils/places');
 const { pushTo } = require('../utils/push');
 const { LISTING_DAYS, liveClause, listedAt, freshExpiry } = require('../utils/listing');
+const { blockState } = require('../utils/blocks');
 
 const router = express.Router();
 
@@ -194,11 +195,21 @@ router.post(
     }
 
     const job = await query(
-      `SELECT j.id, j.employer_id FROM jobs j WHERE j.id = $1 AND ${liveClause('j')}`,
-      [req.params.jobId]
+      `SELECT j.id, j.employer_id, ${blockState('$2', 'j.employer_id')} AS blocked
+         FROM jobs j WHERE j.id = $1 AND ${liveClause('j')}`,
+      [req.params.jobId, req.user.id]
     );
     if (!job.rows.length) {
       return res.status(404).json({ error: 'That role is no longer accepting applications.' });
+    }
+    if (job.rows[0].blocked) {
+      return res.status(403).json({
+        error:
+          job.rows[0].blocked === 'mine'
+            ? 'You blocked this employer. Unblock them in Account to apply.'
+            : 'You cannot apply to this role.',
+        code: 'BLOCKED',
+      });
     }
 
     try {

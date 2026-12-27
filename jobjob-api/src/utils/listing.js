@@ -1,7 +1,8 @@
 /**
  * Listing lifecycle rules, in one place.
  *
- * A role is *live* when it is active AND has not passed its expiry date.
+ * A role is *live* when it is active, has not passed its expiry date AND its
+ * employer is not suspended.
  * Expiry is evaluated in the query rather than flipped by a scheduled job,
  * so there is no cron to run, nothing to drift if the server is restarted,
  * and no window where an expired role is still visible.
@@ -11,7 +12,8 @@
 const LISTING_DAYS = Math.max(1, Number(process.env.JOB_LISTING_DAYS) || 30);
 
 /** Predicate for a live role. `alias` is the jobs table alias in the query. */
-const liveClause = (alias = 'j') => `${alias}.status = 'active' AND ${alias}.expires_at > now()`;
+const liveClause = (alias = 'j') => `${alias}.status = 'active' AND ${alias}.expires_at > now()
+  AND NOT EXISTS (SELECT 1 FROM users owner WHERE owner.id = ${alias}.employer_id AND owner.status = 'suspended')`;
 
 /** When a role was last put in front of candidates — a repost moves it up. */
 const listedAt = (alias = 'j') => `COALESCE(${alias}.reposted_at, ${alias}.created_at)`;

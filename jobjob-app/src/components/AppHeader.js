@@ -9,7 +9,8 @@ import { colors, TOUCH } from '../theme';
  * The one header, shared by every stack and tab screen.
  *
  * The first tab is home and shows the wordmark. Everything else shows a back
- * arrow: stack screens return to the previous screen, tabs return home.
+ * arrow: stack screens return to the previous screen, tabs return home. A screen
+ * can put one IconButton on the right with `headerRight`.
  */
 export default function AppHeader({ navigation, options, isHome = false }) {
   const { top } = useSafeAreaInsets();
@@ -34,7 +35,7 @@ export default function AppHeader({ navigation, options, isHome = false }) {
             {options.title}
           </Text>
         )}
-        <View style={styles.side} />
+        <View style={styles.side}>{options.headerRight?.()}</View>
       </View>
     </View>
   );

@@ -23,6 +23,7 @@ export function toCandidate(row) {
     skills: asArray(cv.skills),
     reached: row.reached || [],
     interview: row.interview || null,
+    blocked: row.blocked || null,
   };
 }
 

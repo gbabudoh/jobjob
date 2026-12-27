@@ -177,8 +177,8 @@ Further admins can be added from the console itself. Verify it with
 ## Inbox and password resets
 
 Both run on this API and database; no email service is involved. **Run `npm run migrate`
-before deploying them**, which adds the `messages`, `password_resets`, `invites`, `interviews`
-and `push_tokens` tables, `cvs.is_searchable` and the extra application statuses.
+before deploying them**, which adds the `messages`, `password_resets`, `invites`, `interviews`,
+`push_tokens`, `blocks` and `reports` tables, `cvs.is_searchable` and the extra application statuses.
 
 - **Inbox:** each application is one conversation. The app checks for new messages every
   5 seconds in an open chat and every 30 seconds elsewhere.
@@ -187,6 +187,12 @@ and `push_tokens` tables, `cvs.is_searchable` and the extra application statuses
   conversation, so the candidate is told in their inbox. Candidates accept an interview, ask for
   another time or decline; a new time replaces the old one. All of it lives in
   `jobjob-api/src/utils/journey.js`; check it with `node test-journey.js`.
+- **Report and block:** the ⋮ button in a conversation. A block stops messages, invites, interview
+  replies and new applications in both directions, and hides a candidate's email and phone from an
+  employer they blocked. Steps an employer takes to tidy up (Reviewed, Not selected) still work but
+  send nothing. Reports appear in the admin console under *Reports* with a copy of the last 50
+  messages, where you can suspend the person or close the report. Suspending an employer also hides
+  their roles. Check it with `node test-safety.js`.
 - **Forgot password:** requests appear in the admin console under *Password resets*. Create a
   code there and send it to the email address shown, from your own mailbox. Codes work once,
   last 24 hours and lock after 5 wrong tries. Never give a code out over the phone or to a
@@ -270,6 +276,10 @@ sees those once the candidate applies to them.
 | POST | `/api/employer/candidates/:id/invites` | employer | Invite to a role, once per role |
 | GET | `/api/invites` | candidate | Open invites (marks as seen) |
 | POST | `/api/invites/:id/dismiss` | candidate | Not interested |
+| GET | `/api/blocks` | candidate, employer | People you have blocked |
+| POST | `/api/blocks` | candidate, employer | Block the other person in a conversation (`application_id`) |
+| DELETE | `/api/blocks/:userId` | candidate, employer | Unblock |
+| POST | `/api/reports` | candidate, employer | Report them: `application_id`, `reason`, `note` (409 while one is open) |
 | POST | `/api/push-tokens` | candidate, employer | Notify this phone |
 | DELETE | `/api/push-tokens` | the phone itself | Stop notifying it |
 | GET | `/api/employer/submit-box` | employer | Applicants with full CVs |

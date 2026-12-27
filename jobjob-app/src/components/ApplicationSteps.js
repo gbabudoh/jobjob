@@ -55,8 +55,10 @@ export default function ApplicationSteps({ candidate: c, onChanged }) {
       confirmLabel: 'Hire',
     });
   const reject = button('Not selected', 'rejected', 'ghost', {
-    title: `Tell ${c.name} they are not selected?`,
-    message: 'They get a polite message in their Inbox, and any interview is cancelled. You can still reconsider them later.',
+    title: c.blocked ? `Mark ${c.name} as not selected?` : `Tell ${c.name} they are not selected?`,
+    message: c.blocked
+      ? 'Any interview is cancelled. They are not messaged, because one of you has blocked the other.'
+      : 'They get a polite message in their Inbox, and any interview is cancelled. You can still reconsider them later.',
     confirmLabel: 'Not selected',
     destructive: true,
   });
@@ -69,17 +71,18 @@ export default function ApplicationSteps({ candidate: c, onChanged }) {
       </Text>
 
       {c.status === 'interview' && !!c.interview && (
-        <InterviewCard interview={c.interview} applicationId={c.applicationId} live onChanged={onChanged} />
+        <InterviewCard interview={c.interview} applicationId={c.applicationId} live={!c.blocked} onChanged={onChanged} />
       )}
 
-      {['pending', 'reviewed'].includes(c.status) && (
+      {!!c.blocked && ['pending', 'reviewed', 'shortlisted', 'interview'].includes(c.status) && reject}
+      {!c.blocked && ['pending', 'reviewed'].includes(c.status) && (
         <View style={styles.actions}>
           {shortlist('Shortlist')}
           {invite('ghost')}
           {reject}
         </View>
       )}
-      {c.status === 'shortlisted' && (
+      {!c.blocked && c.status === 'shortlisted' && (
         <View style={styles.actions}>
           {invite('dark')}
           <View style={styles.row}>
@@ -88,15 +91,24 @@ export default function ApplicationSteps({ candidate: c, onChanged }) {
           </View>
         </View>
       )}
-      {c.status === 'interview' && (
+      {!c.blocked && c.status === 'interview' && (
         <View style={styles.row}>
           {hire('dark')}
           {reject}
         </View>
       )}
-      {c.status === 'rejected' && shortlist('Reconsider and shortlist')}
+      {!c.blocked && c.status === 'rejected' && shortlist('Reconsider and shortlist')}
 
-      {c.status === 'hired' ? (
+      {c.blocked ? (
+        <Banner
+          tone="neutral"
+          text={
+            c.blocked === 'mine'
+              ? `You blocked ${c.name}. Unblock them in Account to carry on with their application.`
+              : `You can no longer contact ${c.name}.`
+          }
+        />
+      ) : c.status === 'hired' ? (
         <Banner tone="success" text={`You hired ${c.name}. Message them to agree the next steps.`} />
       ) : (
         <Text style={styles.note}>{c.name} is told about each step in their Inbox.</Text>

@@ -3,6 +3,8 @@
  * advance(), which changes the status and tells the candidate in one go.
  */
 
+const { isBlocked } = require('./blocks');
+
 /** Which statuses each step can follow. Also what stops a double tap sending twice. */
 const FROM = {
   reviewed: ['pending'],
@@ -21,17 +23,22 @@ const TELL = {
     `Thank you for applying for ${role}. ${company} will not be taking your application further this time.`,
 };
 
+/** Steps that still work after a block. They tidy up, and the candidate is not messaged. */
+const QUIET = ['reviewed', 'rejected'];
+
 /** Interviews that are still going ahead or being arranged. */
 const OPEN = "('invited', 'accepted', 'new_time', 'declined')";
 
 /**
  * Moves one of `employerId`'s applications to `to`. `interview` is needed for
  * that step. Call inside a transaction.
- * Returns null if it is not theirs, else { status, changed, candidateId }.
+ * Returns null if it is not theirs, else { status }, plus `notify` (the candidate's
+ * id) if they were sent a message, or `blocked` if a block stopped the step.
  */
 async function advance(client, { applicationId, employerId, to, interview }) {
   const { rows } = await client.query(
-    `SELECT a.status, a.candidate_id, j.title, COALESCE(u.company_name, u.full_name) AS company
+    `SELECT a.status, a.candidate_id, j.title, COALESCE(u.company_name, u.full_name) AS company,
+            ${isBlocked('a.candidate_id', 'j.employer_id')} AS blocked
        FROM applications a
        JOIN jobs j  ON j.id = a.job_id
        JOIN users u ON u.id = j.employer_id
@@ -41,7 +48,8 @@ async function advance(client, { applicationId, employerId, to, interview }) {
   );
   const app = rows[0];
   if (!app) return null;
-  if (!FROM[to].includes(app.status)) return { status: app.status, changed: false };
+  if (!FROM[to].includes(app.status)) return { status: app.status };
+  if (app.blocked && !QUIET.includes(to)) return { status: app.status, blocked: true };
 
   let interviewId = null;
   if (to === 'interview' || to === 'rejected') {
@@ -59,11 +67,12 @@ async function advance(client, { applicationId, employerId, to, interview }) {
   }
 
   await client.query('UPDATE applications SET status = $2 WHERE id = $1', [applicationId, to]);
+  if (app.blocked) return { status: to };
   await client.query(
     'INSERT INTO messages (application_id, sender_id, body, kind, interview_id) VALUES ($1, $2, $3, $4, $5)',
     [applicationId, employerId, TELL[to](app.company, app.title), to, interviewId]
   );
-  return { status: to, changed: true, candidateId: app.candidate_id };
+  return { status: to, notify: app.candidate_id };
 }
 
 /**

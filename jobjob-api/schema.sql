@@ -328,3 +328,36 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS region    VARCHAR(100);
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS town      VARCHAR(100);
 
 CREATE INDEX IF NOT EXISTS idx_jobs_place ON jobs (nation, region, town);
+
+-- ============================================================
+-- REPORT AND BLOCK
+-- A block stops contact in both directions. A report goes to the admin
+-- console with a copy of the recent messages, so deleting the role does
+-- not delete the evidence.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS blocks (
+    blocker_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (blocker_id, blocked_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_blocks_blocked ON blocks (blocked_id);
+
+CREATE TABLE IF NOT EXISTS reports (
+    id             UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    reporter_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reported_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    application_id UUID REFERENCES applications(id) ON DELETE SET NULL,
+    job_title      VARCHAR(255),
+    reason         VARCHAR(20) NOT NULL CHECK (reason IN ('scam', 'abuse', 'spam', 'fake', 'other')),
+    note           VARCHAR(1000),
+    messages       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    outcome        VARCHAR(20) CHECK (outcome IN ('action', 'no_action')),
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    closed_at      TIMESTAMPTZ
+);
+
+-- One open report per person reported, so tapping again does not pile them up.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open ON reports (reporter_id, reported_id) WHERE closed_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_reports_reported ON reports (reported_id);

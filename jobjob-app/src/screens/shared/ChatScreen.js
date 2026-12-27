@@ -7,6 +7,7 @@ import api, { apiError } from '../../api/client';
 import useRemoteList from '../../hooks/useRemoteList';
 import { Banner, Button, Empty, IconButton, Loading, Pill } from '../../components/UI';
 import InterviewCard from '../../components/InterviewCard';
+import SafetySheet from '../../components/SafetySheet';
 import { ScreenBackground } from '../../components/Brand';
 import { useSession } from '../../session/SessionContext';
 import { useBadges } from '../../session/BadgesContext';
@@ -40,7 +41,7 @@ function Update({ message: m, thread, onChanged }) {
         <InterviewCard
           interview={m.interview}
           applicationId={thread.application_id}
-          live={thread.application_status === 'interview'}
+          live={thread.application_status === 'interview' && !thread.blocked}
           onChanged={onChanged}
         />
       )}
@@ -57,6 +58,7 @@ export default function ChatScreen({ route, navigation }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
+  const [options, setOptions] = useState(false);
 
   const fetchThread = useCallback(async () => (await api.get(`/messages/${applicationId}`)).data, [applicationId]);
   const { data, loading, error, reload } = useRemoteList(fetchThread, {
@@ -82,21 +84,45 @@ export default function ChatScreen({ route, navigation }) {
     if (thread?.with_name) navigation.setOptions({ title: thread.with_name });
   }, [thread?.with_name, navigation]);
 
-  async function send() {
-    const body = text.trim();
-    if (!body || sending) return;
+  const loaded = Boolean(data);
+  useEffect(() => {
+    if (!loaded) return;
+    navigation.setOptions({
+      headerRight: () => (
+        <IconButton
+          icon="ellipsis-vertical"
+          label="Report or block"
+          color={colors.onNavy}
+          onPress={() => setOptions(true)}
+        />
+      ),
+    });
+  }, [loaded, navigation]);
+
+  async function run(request, errorText) {
+    if (sending) return;
     setSending(true);
     setSendError('');
     try {
-      await api.post(`/messages/${applicationId}`, { body });
-      setText('');
+      await request();
       await reload();
     } catch (err) {
-      setSendError(apiError(err, 'Could not send your message.'));
+      setSendError(apiError(err, errorText));
     } finally {
       setSending(false);
     }
   }
+
+  async function send() {
+    const body = text.trim();
+    if (!body) return;
+    await run(async () => {
+      await api.post(`/messages/${applicationId}`, { body });
+      setText('');
+    }, 'Could not send your message.');
+  }
+
+  const unblock = () => run(() => api.delete(`/blocks/${data.with_id}`), 'Could not unblock them.');
 
   const isEmployer = useSession().user?.role === 'employer';
   const status = statusOf(data?.application_status);
@@ -138,8 +164,8 @@ export default function ChatScreen({ route, navigation }) {
           <View style={[layout.content, { flex: 1 }]}>
             <Empty
               icon="chatbubble-ellipses-outline"
-              title={`Message ${data.with_name}`}
-              body="They will see it in their JOBJOB inbox and can reply there."
+              title={data.blocked ? data.with_name : `Message ${data.with_name}`}
+              body={data.blocked ? 'There are no messages here.' : 'They will see it in their JOBJOB inbox and can reply there.'}
             />
           </View>
         ) : (
@@ -168,30 +194,44 @@ export default function ChatScreen({ route, navigation }) {
         <View style={[styles.bar, { paddingBottom: bottom + spacing.sm }]}>
           <View style={[layout.centered, { gap: spacing.sm }]}>
             <Banner text={sendError || error} tone="danger" />
-            <View style={styles.compose}>
-              <TextInput
-                value={text}
-                onChangeText={setText}
-                placeholder="Write a message"
-                accessibilityLabel="Write a message"
-                placeholderTextColor={colors.muted}
-                multiline
-                {...(Platform.OS === 'web' && { rows: 1 })}
-                maxLength={4000}
-                style={styles.input}
-              />
-              <IconButton
-                icon="send"
-                label="Send message"
-                color={colors.navy}
-                onPress={send}
-                disabled={!text.trim() || sending}
-                style={styles.send}
-              />
-            </View>
+            {data.blocked ? (
+              <View style={styles.blocked}>
+                <Text style={styles.blockedText}>
+                  {data.blocked === 'mine'
+                    ? `You blocked ${data.with_name}. You cannot message each other.`
+                    : 'You cannot send messages in this conversation.'}
+                </Text>
+                {data.blocked === 'mine' && (
+                  <Button title="Unblock" variant="ghost" onPress={unblock} loading={sending} />
+                )}
+              </View>
+            ) : (
+              <View style={styles.compose}>
+                <TextInput
+                  value={text}
+                  onChangeText={setText}
+                  placeholder="Write a message"
+                  accessibilityLabel="Write a message"
+                  placeholderTextColor={colors.muted}
+                  multiline
+                  {...(Platform.OS === 'web' && { rows: 1 })}
+                  maxLength={4000}
+                  style={styles.input}
+                />
+                <IconButton
+                  icon="send"
+                  label="Send message"
+                  color={colors.navy}
+                  onPress={send}
+                  disabled={!text.trim() || sending}
+                  style={styles.send}
+                />
+              </View>
+            )}
           </View>
         </View>
       </KeyboardAvoidingView>
+      {options && <SafetySheet thread={data} onClose={() => setOptions(false)} onChanged={reload} />}
     </ScreenBackground>
   );
 }
@@ -242,6 +282,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
   },
+  blocked: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 48 },
+  blockedText: { flex: 1, fontSize: 14.5, lineHeight: 21, color: colors.dim },
   compose: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
   input: {
     flex: 1,

@@ -3,6 +3,7 @@ const { withTransaction } = require('../db');
 const { authenticate } = require('../middleware/auth');
 const { pushTo } = require('../utils/push');
 const { asyncRoute, isUuid, str } = require('../utils/validate');
+const { isBlocked, BLOCKED } = require('../utils/blocks');
 
 const router = express.Router();
 router.use(authenticate(['candidate']));
@@ -30,13 +31,14 @@ router.post(
     const out = await withTransaction(async (client) => {
       // Lock the application first, as advance() does, then read the interview.
       const { rows: apps } = await client.query(
-        `SELECT a.id, a.status, (SELECT employer_id FROM jobs WHERE id = a.job_id) AS employer_id
-           FROM applications a
+        `SELECT a.id, a.status, j.employer_id, ${isBlocked('a.candidate_id', 'j.employer_id')} AS blocked
+           FROM applications a JOIN jobs j ON j.id = a.job_id
           WHERE a.candidate_id = $2 AND a.id = (SELECT application_id FROM interviews WHERE id = $1)
-            FOR UPDATE`,
+            FOR UPDATE OF a`,
         [req.params.id, req.user.id]
       );
       if (!apps[0]) return { status: 404, error: 'Interview not found.' };
+      if (apps[0].blocked) return { status: 403, error: BLOCKED.error };
       const { rows } = await client.query('SELECT state, starts_at FROM interviews WHERE id = $1', [req.params.id]);
       const { state, starts_at: startsAt } = rows[0];
       if (apps[0].status !== 'interview' || !['invited', 'accepted', 'new_time'].includes(state)) {

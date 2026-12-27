@@ -8,7 +8,7 @@ const fs = require('fs');
 const { query } = require('../db');
 const { requireAdmin } = require('../middleware/auth');
 const { audit } = require('../utils/audit');
-const { asyncRoute, isEmail } = require('../utils/validate');
+const { asyncRoute, isEmail, isUuid } = require('../utils/validate');
 const { newCode, hashCode, RESET_HOURS, MAX_ATTEMPTS } = require('../utils/resetCode');
 
 const router = express.Router();
@@ -637,6 +637,76 @@ router.delete(
     );
     if (!rows[0]) return res.status(404).json({ error: 'That request no longer exists.' });
     audit(req, { action: 'password.dismiss', targetType: 'user', targetId: rows[0].id, targetLabel: rows[0].email });
+    res.json({ success: true });
+  })
+);
+
+// ===============================================================
+// REPORTS — people reported from a conversation in the app
+// ===============================================================
+router.get(
+  '/reports',
+  asyncRoute(async (_req, res) => {
+    const { rows } = await query(
+      `SELECT r.id, r.reason, r.job_title, r.outcome, r.created_at, r.closed_at,
+              a.full_name AS reporter_name, a.role AS reporter_role,
+              b.full_name AS reported_name, b.company_name AS reported_company, b.role AS reported_role,
+              b.status AS reported_status,
+              (SELECT COUNT(*)::int FROM reports x WHERE x.reported_id = r.reported_id) AS times_reported
+         FROM reports r
+         JOIN users a ON a.id = r.reporter_id
+         JOIN users b ON b.id = r.reported_id
+        ORDER BY r.closed_at IS NOT NULL, r.created_at DESC LIMIT 200`
+    );
+    res.json(rows);
+  })
+);
+
+router.get(
+  '/reports/:id',
+  asyncRoute(async (req, res) => {
+    const { rows } = isUuid(req.params.id)
+      ? await query(
+          `SELECT r.*, a.full_name AS reporter_name, a.email AS reporter_email,
+                  b.full_name AS reported_name, b.company_name AS reported_company, b.email AS reported_email,
+                  b.role AS reported_role, b.status AS reported_status
+             FROM reports r
+             JOIN users a ON a.id = r.reporter_id
+             JOIN users b ON b.id = r.reported_id
+            WHERE r.id = $1`,
+          [req.params.id]
+        )
+      : { rows: [] };
+    if (!rows[0]) return res.status(404).json({ error: 'That report no longer exists.' });
+    res.json(rows[0]);
+  })
+);
+
+// Suspending the person is a separate call, PATCH /users/:id.
+router.patch(
+  '/reports/:id',
+  asyncRoute(async (req, res) => {
+    const { outcome } = req.body;
+    if (!['action', 'no_action'].includes(outcome)) {
+      return res.status(400).json({ error: "outcome must be 'action' or 'no_action'." });
+    }
+    const { rows } = isUuid(req.params.id)
+      ? await query(
+          `UPDATE reports r SET outcome = $1, closed_at = now()
+             FROM users u
+            WHERE u.id = r.reported_id AND r.id = $2 AND r.closed_at IS NULL
+        RETURNING r.id, r.reason, u.email, u.full_name`,
+          [outcome, req.params.id]
+        )
+      : { rows: [] };
+    if (!rows[0]) return res.status(404).json({ error: 'That report is already closed.' });
+    audit(req, {
+      action: 'report.close',
+      targetType: 'report',
+      targetId: rows[0].id,
+      targetLabel: `${rows[0].full_name} <${rows[0].email}>`,
+      detail: `${rows[0].reason}: ${outcome === 'action' ? 'action taken' : 'no action needed'}`,
+    });
     res.json({ success: true });
   })
 );
